@@ -9,7 +9,8 @@ Without a level: all of the campaign and the single missions. A file goes in
 when a level names it, or a file that a level names does, and so on. The rest
 of the list below goes in when no level is asked for: weapons, fonts, texts.
 Left out: other languages, the taunts of multiplayer (what the outlaws shout
-is in the same archive and goes in), its maps, the high resolution art, and the levels' second copy in binary form. Every file begins
+is in the same archive and goes in), its maps, the high resolution art, and
+the levels' second copy in binary form. Every file begins
 at a multiple of 512 bytes, so the card's controller reads it at once.
 
 With --without only the files whose names the old archive does not have: as
@@ -36,14 +37,17 @@ GUESS = {"LVT": ("PCX",), "ATX": ("PCX",), "OBT": ("ITM",), "INF": ("WAV", "ITM"
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    sounds = "--no-sounds" not in sys.argv
     if len(args) < 2:
         sys.exit(__doc__)
-    root, out, levels = args[0], args[1], [a.upper() for a in args[2:]]
+    old = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--without=")]
+    pack(args[0], args[1], [a.upper() for a in args[2:]], "--no-sounds" not in sys.argv, old)
+
+
+def pack(root, out, levels=(), sounds=True, without=()):
     files = {}  # name: archive, offset, size, type
     taunts = set()  # only when an item names them
     for path in lab.archives(root):
-        taunt = os.path.basename(path).startswith("oltaunt")
+        taunt = os.path.basename(path).lower().startswith("oltaunt")
         for name, offset, size, kind in lab.read_dir(path):
             name = name.upper()
             if name not in files:
@@ -68,9 +72,12 @@ def main():
             want.add(name)
             todo.append(name)
 
+    missing = [level for level in levels or LEVELS if level + ".LVT" not in files]
+    if missing and (levels or "HIDEOUT" in missing):
+        sys.exit(f"not in these .lab files: {', '.join(missing)}")
+    if missing:
+        print(f"Levels that this copy of the game does not have: {', '.join(missing)}")
     for level in levels or LEVELS:
-        if level + ".LVT" not in files:
-            sys.exit(f"no level {level}")
         for kind in ("LVT", "OBT", "INF", "ITM", "MSC", "PHY"):
             add(f"{level}.{kind}")
     if whole:
@@ -80,7 +87,7 @@ def main():
         for name, (path, *_rest) in files.items():
             if name in taunts:
                 continue
-            if os.path.basename(path).startswith("olweap") or name.endswith((".NWX", ".WAV", ".ITM")):
+            if os.path.basename(path).lower().startswith("olweap") or name.endswith((".NWX", ".WAV", ".ITM")):
                 add(name)
     while todo:
         name = todo.pop()
@@ -94,9 +101,8 @@ def main():
             for guess in GUESS.get(kind, ()):
                 add(f"{word}.{guess}")
 
-    for option in sys.argv[1:]:
-        if option.startswith("--without="):
-            want -= {n.upper() for n, *_ in lab.read_dir(option.split("=", 1)[1])}
+    for old in without:
+        want -= {n.upper() for n, *_ in lab.read_dir(old)}
     names = sorted(want)
     pool, entries = b"", []
     for name in names:
@@ -110,11 +116,12 @@ def main():
         places.append(at)
         table += struct.pack("<III4s", where, at, size, files[name][3])
         at += size
-    with open(out, "wb") as f:
+    with open(out + ".part", "wb") as f:
         f.write(struct.pack("<4sIII", b"LABN", 0x10000, len(names), len(pool)) + table + pool)
         for name, place in zip(names, places):
             f.write(b"\0" * (place - f.tell()))
             f.write(data(name))
+    os.replace(out + ".part", out)
     kinds = {}
     for name in names:
         k = kinds.setdefault(name.rsplit(".", 1)[-1], [0, 0])

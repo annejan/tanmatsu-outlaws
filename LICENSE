@@ -1,45 +1,49 @@
-Star Wars: Dark Forces (The Force Engine) for Tanmatsu
-======================================================
+Outlaws for Tanmatsu
+====================
 
-This app is built from The Force Engine
-(https://github.com/luciusDXL/TheForceEngine), a free recreation of the Jedi
-Engine of Dark Forces (LucasArts, 1995). It needs the data of the original
+An engine for Outlaws (LucasArts, 1997). It needs the data of the original
 game, which is not part of this app. The parts have these licences.
 LICENSES/ has every licence text; REUSE.toml and the SPDX header of each
 source file say which file is under which.
 
 The app as a whole is under the GNU General Public License, version 2 only
-(LICENSES/GPL-2.0-only.txt), because The Force Engine is. Each part keeps
-its own licence. Section 5 lists the libraries that are linked in.
+(LICENSES/GPL-2.0-only.txt), because parts of The Force Engine are in it.
+Each part keeps its own licence. Section 6 lists the libraries that are
+linked in.
 
 1. The Force Engine v1.22.420 (components/tfe/TheForceEngine, a git
-   submodule) is copyright lucius and the contributors to The Force Engine,
-   under the GNU General Public License, version 2 (its LICENSE). The build
-   changes a copy of it: components/tfe/patch_tfe.py has every change. With
-   it come:
-   - the interface of the Nuked OPL3 emulator (TFE_Audio/MidiSynth/opl3.h),
-     copyright (C) 2013-2020 Nuke.YKT, under the GNU Lesser General Public
-     License, version 2.1 or later. The emulator itself is not in the app.
-   - cJSON (TFE_System/cJSON.c), copyright (c) 2009-2017 Dave Gamble and
-     cJSON contributors, under the MIT licence.
+   submodule, https://github.com/luciusDXL/TheForceEngine) is copyright
+   lucius and the contributors to The Force Engine, under the GNU General
+   Public License, version 2 (its LICENSE). Eight of its files are built,
+   unchanged: the clipping and sorting of walls, the camera, the light and
+   the mathematics for them (components/outlaws/sources.cmake).
 
-2. The DOSBox OPL3 emulator (components/tfe/port/dosbox) is copyright (C)
-   2002-2021 The DOSBox Team, under the GNU General Public License, version
-   2 or later. The two headers in port/common are copyright (c)
-   Vitaly Novichkov, under the GNU Lesser General Public License, version
-   2.1 or later.
+2. OutlawsVR (https://github.com/outlawshub-arch/OutlawsVR) is copyright (c)
+   2026 Outlaws VR contributors, under the MIT licence. Its code is not in the
+   app as it is; the rules of the file formats, slopes, level scripts, enemies
+   and weapons were written again from it. Each file that follows them has its
+   copyright line.
 
-3. tanmatsu-port-kit (port-kit, a git submodule) is copyright (c) 2026
+3. stb_vorbis (components/outlaws/stb) is copyright (c) 2017 Sean Barrett,
+   under the MIT licence (or, by choice, in the public domain).
+
+4. tanmatsu-port-kit (port-kit, a git submodule,
+   https://github.com/annejan/tanmatsu-port-kit) is copyright (c) 2026
    Anne Jan Brouwer. Its USB input part (tpk_badge_hid) is also copyright
    (c) 2024-2025 chegewara, 2025 Badge.Team and 2022-2025 Espressif Systems
    (Shanghai) CO LTD. The SPDX header of each of its files gives the
-   licence: MIT, BSD-2-Clause, or Unlicense OR CC0-1.0.
+   licence: MIT, BSD-2-Clause, or Unlicense OR CC0-1.0. The letters of its
+   menu are those of the font Saira Regular, copyright 2020 The Saira Project
+   Authors (https://github.com/Omnibus-Type/Saira), under the SIL Open Font
+   License 1.1. They come by way of pax-gfx (MIT, copyright 2021-2023 Julian
+   Scheffers).
 
-4. The Tanmatsu port (main, components/tfe, the build files and tools) is
-   copyright (c) 2026 Anne Jan Brouwer. The SPDX header of each file gives
-   its licence: GPL-2.0-only, GPL-2.0-or-later, MIT or CC0-1.0.
+5. The port and the engine around these parts (main, components/outlaws,
+   tools, the build files, the icon) are copyright (c) 2026 Anne Jan Brouwer.
+   The SPDX header of each file gives its licence: MIT, GPL-2.0-only,
+   GPL-2.0-or-later or CC0-1.0.
 
-5. The app binary also has these libraries in it. They are not in this
+6. The app binary also has these libraries in it. They are not in this
    repository: the build gets them from ESP-IDF and from the component
    registry (dependencies.lock has the versions).
    - ESP-IDF v6.0.2 and the Espressif components for USB and the display
@@ -56,5 +60,6 @@ its own licence. Section 5 lists the libraries that are linked in.
    - bmi270: copyright (c) 2025 Nicolai Electronics and (c) 2023 Bosch
      Sensortec GmbH, under the BSD 3-Clause licence.
 
-Star Wars and Dark Forces are trademarks of Lucasfilm Ltd. This port is not
-made, endorsed or supported by Lucasfilm, Disney or The Force Engine team.
+Outlaws is a trademark of Lucasfilm Ltd. This port is not made, endorsed or
+supported by Lucasfilm, LucasArts, Disney, the makers of the Remaster, The
+Force Engine team or the makers of OutlawsVR.

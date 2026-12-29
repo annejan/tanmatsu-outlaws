@@ -30,7 +30,8 @@ def archives(root):
     if os.path.isfile(root):
         return [root]
     names = ORDER + (REMASTER if "OL_REMASTER" in os.environ else [])
-    return [p for p in (os.path.join(root, n + ".lab") for n in names) if os.path.exists(p)]
+    there = {n.lower(): os.path.join(root, n) for n in os.listdir(root)}  # a CD may say OUTLAWS.LAB
+    return [there[n + ".lab"] for n in names if n + ".lab" in there]
 
 
 def main():
@@ -66,4 +67,5 @@ def main():
         print(len(seen), "files")
 
 
-main()
+if __name__ == "__main__":
+    main()

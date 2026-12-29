@@ -10,7 +10,9 @@ path = [
     "sdkconfigs/**",
     "partition_tables/**",
     "esp_idf_project_configuration.json",
+    ".github/**",
     "README.md",
+    "CHANGELOG.md",
     "NOTES.md",
     "SCOUT.md",
     "REUSE.toml",
@@ -37,7 +39,7 @@ SPDX-License-Identifier = "CC0-1.0"
 
 # The program as a whole.
 [[annotations]]
-path = ["LICENSE"]
+path = ["LICENSE", "metadata/LICENSE"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
 SPDX-License-Identifier = "GPL-2.0-only"

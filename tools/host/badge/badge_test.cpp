@@ -32,6 +32,7 @@ extern "C" {
 #include "bsp/power.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "ol_save.h"
 #include "ol_badge.h"
 #include "ol_enemy.h"
 #include "ol_game.h"
@@ -164,6 +165,7 @@ static bool s_left;
 bool ol_leaving(void) { return s_left; }
 void ol_tanmatsu_leave(void) { s_left = true; }
 void ol_progress(void) {}
+const char* ol_version(void) { return "of the test"; }
 
 static size_t s_picture_w, s_picture_h, s_last_w, s_last_h;
 static const uint16_t* s_panel;
@@ -914,6 +916,59 @@ static void savegames(void)
 	clean();
 }
 
+// A game of a later version, and one of another edition of the level: they are
+// refused, shown as such, and stay on the card.
+static void other_versions(void)
+{
+	begin_level("a game of another version", 0);
+	power();
+	ended();
+	CHECK(exists("save0.ols"));
+	auto patch = [](size_t at, uint32_t value)
+	{
+		FILE* f = fopen(OL_GAME_DIR "/save0.ols", "r+b");
+		uint32_t before = 0;
+		if (!f) { return before; }
+		fseek(f, long(at), SEEK_SET);
+		if (fread(&before, 4, 1, f) != 1) { before = 0; }
+		fseek(f, long(at), SEEK_SET);
+		fwrite(&value, 4, 1, f);
+		fclose(f);
+		return before;
+	};
+	const uint32_t version = patch(4, 99);
+	CHECK(version == 2);  // the format of 0.1.0: raise it only with the rules in ol_save.h
+	OlSaveInfo info;
+	CHECK(ol_save_info(OL_GAME_DIR "/save0.ols", &info) == OL_SAVE_OTHER);
+	CHECK(ol_save_info(OL_GAME_DIR "/save1.ols", &info) == OL_SAVE_NONE);
+	start("the list with a game of another version");
+	down(START_LOAD - START_NEW);  // "Go on" has nothing to go on with
+	choose();
+	CHECK(in_menu());
+	choose();
+	step(300);
+	CHECK(in_menu());
+	shot("other-version");
+	power();
+	ended();
+	patch(4, version);
+	CHECK(ol_save_info(OL_GAME_DIR "/save0.ols", &info) == OL_SAVE_GOOD);
+	patch(16, patch(16, 0) + 1);  // the edition: the sum is wrong as well then
+	CHECK(!ol_save_load(OL_GAME_DIR "/save0.ols"));
+	clean();
+}
+
+static void start_check(void)
+{
+	remove(OL_GAME_DIR "/startcheck-done.txt");
+	write_file("startcheck.txt", "3\n");
+	start("the start check");
+	for (int i = 0; i < 100 && !s_app_done; i++) { step(100); }
+	ended();
+	CHECK(!exists("startcheck.txt") && exists("startcheck-done.txt") && !exists("save0.ols"));
+	remove(OL_GAME_DIR "/startcheck-done.txt");
+}
+
 static void power_button(void)
 {
 	begin_level("the power button in the game", 0);
@@ -995,6 +1050,8 @@ int main(int argc, char** argv)
 		every_key();
 		death_and_next();
 		savegames();
+		other_versions();
+		start_check();
 		power_button();
 		without_files();
 		measuring();

@@ -11,8 +11,15 @@
 DEVICE ?= tanmatsu
 
 # Application metadata
+# A test build is an app of its own beside the released one. Both read and
+# write /sd/outlaws.
+ifeq ($(RELEASE), 1)
+APP_SLUG ?= com.annejan.outlaws
+APP_TITLE ?= Outlaws
+else
 APP_SLUG ?= test.outlaws
 APP_TITLE ?= Outlaws TEST
+endif
 APP_REVISION ?= 1
 APP_DIR ?= /int/apps/$(APP_SLUG)
 
@@ -100,4 +107,9 @@ fullclean: clean
 
 APP_EXECUTABLE ?= outlaws.bin
 
-include port-kit/port-kit.mk
+# "-": in a new clone the first command is make submodules, which gets it.
+-include port-kit/port-kit.mk
+
+.PHONY: submodules
+submodules:
+	git submodule update --init

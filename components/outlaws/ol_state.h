@@ -12,6 +12,7 @@
 #include <type_traits>
 
 struct OlState {
+	uint32_t version = 0;     // of the file: a function that reads more now than then asks for it
 	uint8_t* data = nullptr;  // null: only count
 	size_t size = 0, at = 0;  // size: of what is read
 	bool loading = false, ok = true;

@@ -13,6 +13,11 @@ extern "C" {
 #ifndef OL_SD_MOUNT  // a test on the PC has its own
 #define OL_SD_MOUNT "/sd"
 #endif
+#ifdef OL_RELEASE
+#define OL_TITLE "Outlaws"
+#else
+#define OL_TITLE "Outlaws TEST"
+#endif
 #define OL_FOLDER   "/outlaws"  // as the player sees it on the card
 #define OL_GAME_DIR OL_SD_MOUNT OL_FOLDER
 
@@ -22,6 +27,7 @@ enum { OL_MAX_WIDTH = 400, OL_MAX_HEIGHT = 240 };
 void ol_tanmatsu_start(bool card);  // the game on a task of its own; returns at once
 void ol_tanmatsu_leave(void);  // the power button; a second call does not wait for the game
 bool ol_leaving(void);
+const char* ol_version(void);
 void ol_progress(void);        // for the stall detector: once in each picture
 
 // ol_app.cpp, on the game's task; returns when the player leaves

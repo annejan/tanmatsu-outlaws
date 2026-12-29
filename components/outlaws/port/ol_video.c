@@ -133,7 +133,7 @@ static const tpk_key_row_t key_rows[] = {
 };
 
 static tpk_menu_config_t config = {
-    .machine   = "Outlaws TEST",
+    .machine   = OL_TITLE,
     .picture   = page_picture,
     .show      = page_show,
     .volume    = ol_volume_step,

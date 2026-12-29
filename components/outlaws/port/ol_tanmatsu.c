@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "bsp/device.h"
+#include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -78,6 +79,7 @@ void ol_tanmatsu_leave(void) {
 }
 
 bool ol_leaving(void) { return leaving; }
+const char* ol_version(void) { return esp_app_get_description()->version; }
 void ol_progress(void) { tpk_crashlog_progress(); }
 
 // ---- ol_port.h ---------------------------------------------------------------

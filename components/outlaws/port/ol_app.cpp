@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // What the player meets on the badge: the start menu, the game, the menu in
-// it, the savegames. With a file autorun.txt in the game's folder the app measures
-// instead (ol_bench.h) and leaves; the file is renamed, so that the next
-// start is a normal one.
+// it, the savegames.
+//
+// Two files in the game's folder start something else, once. autorun.txt, not
+// in a release: a script that measures (ol_bench.h). startcheck.txt, a number
+// of seconds: the first level is shown without a sound, startcheck-done.txt
+// says how that went, and the app leaves.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,7 +44,7 @@ void set_size(void)
 void message(const char* head, const char* text)
 {
 	ol_log("%s", head);
-	if (ol_pages_open()) { tpk_menu_ask("Outlaws TEST", head, text, nullptr); }
+	if (ol_pages_open()) { tpk_menu_ask(OL_TITLE, head, text, nullptr); }
 }
 
 void wait_page(const char* what, const char* note)
@@ -58,6 +61,7 @@ bool turn(void)
 	return !ol_leaving();
 }
 
+#ifndef OL_RELEASE
 bool measure(void)
 {
 	FILE* file = fopen(OL_GAME_DIR "/autorun.txt", "rb");
@@ -72,6 +76,44 @@ bool measure(void)
 	const bool ok = ol_bench_run(text, ol_frame, turn);
 	ol_log("The script %s", ok ? "came to its end" : "stopped early");
 	free(text);
+	return true;
+}
+#endif
+
+bool start_check(void)
+{
+	FILE* file = fopen(OL_GAME_DIR "/startcheck.txt", "r");
+	if (!file) { return false; }
+	int seconds = 10;
+	if (fscanf(file, "%d", &seconds) != 1 || seconds < 1 || seconds > 600) { seconds = 10; }
+	fclose(file);
+	remove(OL_GAME_DIR "/startcheck.txt");
+	const uint64_t start = ol_time_us();
+	ol_game_new();
+	const bool loaded = ol_game_level(ol_levels[0].file, OL_BAD);
+	const unsigned load = unsigned((ol_time_us() - start) / 1000);
+	int pictures = 0;
+	uint64_t last = ol_time_us();
+	const uint64_t end = last + seconds * 1000000ull;
+	while (loaded && last < end && turn())
+	{
+		const uint64_t now = ol_time_us();
+		ol_game_tick({}, fminf(float(now - last) * 1e-6f, 0.2f));
+		last = now;
+		ol_game_draw(ol_frame);
+		ol_video_show(ol_frame, ol_game_palette());
+		pictures++;
+	}
+	OlMachine m;
+	ol_machine(&m, false);
+	file = fopen(OL_GAME_DIR "/startcheck-done.txt", "w");
+	if (file)
+	{
+		fprintf(file, "version %s\nlevel %s in %u ms\npictures %d in %d s\nfree internal %u, PSRAM %u\nstack never used %u\n", ol_version(), loaded ? "loaded" : "NOT loaded", load, pictures,
+		        seconds, m.internal, m.psram, m.stack);
+		fclose(file);
+	}
+	ol_game_free();
 	return true;
 }
 
@@ -229,8 +271,8 @@ const char* title_of(const char* level)
 }
 
 struct Saves {
-	OlSaveInfo info[SAVES];
-	bool there[SAVES];
+	OlSaveInfo info[SAVES] = {};
+	OlSaveKind kind[SAVES];
 	std::string text[SAVES];
 	int newest = -1;
 	uint32_t number = 0;  // for the next one
@@ -238,8 +280,8 @@ struct Saves {
 	{
 		for (int i = 0; i < SAVES; i++)
 		{
-			there[i] = ol_save_info(save_path(i).c_str(), &info[i]);
-			if (!there[i]) { text[i] = "(empty)"; continue; }
+			kind[i] = ol_save_info(save_path(i).c_str(), &info[i]);
+			if (kind[i] != OL_SAVE_GOOD) { text[i] = kind[i] == OL_SAVE_NONE ? "(empty)" : "(of another version)"; continue; }
 			int hard = 0;
 			while (hard < 2 && s_hard_bits[hard] != info[i].difficulty) { hard++; }
 			text[i] = std::string(title_of(info[i].level)) + ", " + s_hard_names[hard] + ", " + std::to_string(info[i].seconds / 60) + " min";
@@ -268,8 +310,8 @@ bool choose_save(bool to_save)
 	int row = to_save ? 0 : saves.newest < 0 ? 0 : saves.newest;
 	for (int i = 1; to_save && i < SAVES; i++)
 	{
-		if (!saves.there[i]) { row = i - first; break; }
-		if (saves.info[i].number < saves.info[row + first].number) { row = i - first; }
+		if (saves.kind[i] == OL_SAVE_NONE) { row = i - first; break; }
+		if (saves.kind[i] == OL_SAVE_GOOD && saves.info[i].number < saves.info[row + first].number) { row = i - first; }
 	}
 	for (;;)
 	{
@@ -277,7 +319,7 @@ bool choose_save(bool to_save)
 		tpk_row_t rows[SAVES];
 		for (int i = first; i < SAVES; i++)
 		{
-			rows[i - first] = { names[i], saves.text[i].c_str(), false, !saves.there[i], i ? nullptr : "Written at the start of a level and when you leave the game" };
+			rows[i - first] = { names[i], saves.text[i].c_str(), false, saves.kind[i] != OL_SAVE_GOOD, i ? nullptr : "Written at the start of a level and when you leave the game" };
 		}
 		const tpk_did_t did = tpk_menu_list(to_save ? "Save the game" : "Load a game", rows, SAVES - first, &row);
 		if (did == TPK_BACK || did == TPK_CLOSE || ol_leaving()) { return false; }
@@ -285,11 +327,15 @@ bool choose_save(bool to_save)
 		const int at = row + first;
 		if (!to_save)
 		{
-			if (!saves.there[at]) { tpk_menu_note("There is no game in this place", true); continue; }
+			if (saves.kind[at] != OL_SAVE_GOOD)
+			{
+				tpk_menu_note(saves.kind[at] == OL_SAVE_NONE ? "There is no game in this place" : "This version cannot read that game", true);
+				continue;
+			}
 			s_load = save_path(at);
 			return true;
 		}
-		if (saves.there[at] && tpk_menu_ask("Save the game", "Write over this game?", saves.text[at].c_str(), "Yes, write over it") != TPK_CHOOSE) { continue; }
+		if (saves.kind[at] != OL_SAVE_NONE && tpk_menu_ask("Save the game", "Write over this game?", saves.text[at].c_str(), "Yes, write over it") != TPK_CHOOSE) { continue; }
 		wait_page("Save the game", "Saving");
 		const bool ok = ol_save_write(save_path(at).c_str(), saves.number);
 		tpk_menu_note(ok ? "Saved" : "NOT saved: is the card full?", !ok);
@@ -508,7 +554,10 @@ extern "C" void ol_app_run(bool card)
 	}
 	ol_inf_host = { nullptr, nullptr, nullptr, nullptr, nullptr, ol_move_blocked };
 	set_size();
+#ifndef OL_RELEASE
 	if (measure()) { return; }
+#endif
+	if (start_check()) { return; }
 	music_set(s_music);
 	settings_load();
 	const int rate = ol_sound_out_start();

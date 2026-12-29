@@ -362,6 +362,30 @@ static void load_objects(const std::string& name, uint32_t difficulty)
 	}
 }
 
+// For the savegames: do not change it, or every game is of another edition.
+// What it takes is what a savegame's numbers point into. Not the files
+// themselves: tools/pack.py may leave out their comments.
+static uint32_t edition(void)
+{
+	uint32_t sum = 2166136261u;
+	auto add = [&sum](const auto& value)
+	{
+		static_assert(sizeof value == 4, "the same on every machine");
+		uint8_t bytes[4];
+		memcpy(bytes, &value, 4);
+		for (uint8_t b : bytes) { sum = (sum ^ b) * 16777619u; }
+	};
+	for (const OlSector& s : ol_level.s)
+	{
+		add(s.id);
+		add(uint32_t(s.v.size()));
+		for (const OlVertex& v : s.v) { add(v.x); add(v.z); }
+		for (const OlWall& w : s.w) { add(w.id); add(w.v1); add(w.v2); add(w.adjoin); add(w.dadjoin); }
+	}
+	for (const OlObject* o : ol_level.objects) { add(o->id); add(o->born); }
+	return sum;
+}
+
 bool ol_level_load(const char* name, uint32_t difficulty)
 {
 	ol_level_free();
@@ -370,6 +394,7 @@ bool ol_level_load(const char* name, uint32_t difficulty)
 	ol_level.difficulty = difficulty;
 	if (!load_sectors(key)) { return false; }
 	load_objects(key, difficulty);
+	ol_level.edition = edition();
 	return true;
 }
 

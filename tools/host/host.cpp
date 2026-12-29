@@ -434,7 +434,7 @@ int main(int argc, char** argv)
 		{
 			OlSaveInfo i;
 			const std::string path = s_out + "/" + name;
-			if (ol_save_info(path.c_str(), &i)) { ol_log("load: %s, %x, %u s, health %.2f", i.level, i.difficulty, i.seconds, i.health); }
+			if (ol_save_info(path.c_str(), &i) == OL_SAVE_GOOD) { ol_log("load: %s, %x, %u s, health %.2f", i.level, i.difficulty, i.seconds, i.health); }
 			if (ol_save_load(path.c_str())) { eye(); status("load"); } else { ol_log("not loaded"); }
 			if (!ol_level.player) { ol_game_level("MILL", OL_BAD); }  // a refused one leaves no level
 		}

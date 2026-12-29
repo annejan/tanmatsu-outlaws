@@ -99,6 +99,7 @@ struct OlLevel {
 	OlObject* player = nullptr;
 	int born = 0;                  // objects in the level's file
 	uint32_t difficulty = 0;
+	uint32_t edition = 0;          // from its shape and its objects: another version of the level has another
 };
 extern OlLevel ol_level;
 

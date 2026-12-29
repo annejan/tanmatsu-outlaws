@@ -126,6 +126,24 @@ loaded between; and 20 s of play after two loads give the same bytes again (in O
 keeps a memory of its own). 40 files with changed bytes and a right checksum: 10 refused, 30 loaded, nothing that the
 sanitizers mind.
 
+**The format's number is 2 from 0.1.0 on**, and players' files count from then on. The head has 64 bytes: magic, number,
+size, checksum, the level's edition, what the list shows. When a module's state changes, `VERSION` in `ol_save.cpp` goes
+up; the module reads the older one too by `OlState::version`, or `OLDEST` goes up with it. The menu shows a file that it
+cannot read as "(of another version)", never as "(empty)", asks before it is written over, and does not choose it by
+itself. `badge_test` holds the number: a change of the format fails there.
+
+**The level's edition** is a checksum over the parsed level: corners, walls, openings, the objects' numbers. Sizes of the
+files would not do: an earlier `tools/pack.py` left out the comments of the level files. Saves of all 16 levels written
+with that archive load with a new one and with the game's own folder; a save made without `olpatch4.lab` is refused.
+
+## Editions of the game
+
+- The Remaster's `olgeo.lab` holds the first four levels of the campaign and `olpatch1.lab` the other five; `olpatch4.lab`
+  holds all of them again, and the extra levels. Without `olpatch4` the nine levels load and draw on the PC (9 pictures
+  looked at), with 6 texture names that are in no archive. Whether an older edition looks like that is a guess.
+- `OUTLAWS.RCS` counts mill, simms and so on as disc 2. The two discs may have each an `olgeo.lab` of its own: then
+  copying both into one folder loses one. Needs somebody with the discs.
+
 ## Missing
 
 - Breath and stamina. Outlaws that should appear only when most others are dead stand there from the start.
@@ -190,3 +208,10 @@ sanitizers mind.
   widths before you tune a loop: work that hangs on the sector or the wall alone belongs in a cache for one picture, and
   the pictures must stay the same bytes. Source: `ol_render.cpp`, `setup()`, `see_things()`. Badge: the cost, not yet the
   gain. Belongs: display.md.
+- A savegame that points into a level by numbers needs a mark of the level's edition. Take it from the parsed level, not
+  from the file: a later version of the port's own pack tool may write the same level with other bytes. Source:
+  `ol_level.cpp`, `edition()`. Badge: no. Belongs: release.md, "An update".
+- Try the converter with the names in capitals, as on a CD, and without the newest archive: here a check for `oltaunt`
+  in small letters let 35 MB of taunts in. Source: `tools/pack.py`. Badge: no. Belongs: release.md, step 6.
+- The port kit's menu brings a font under OFL-1.1, also when the app has no font of its own: name it in `LICENSE`,
+  `license_type` and `LICENSES/`. Source: `port-kit/components/tpk_menu/src/tpk_menu_font.c`. Belongs: release.md, REUSE.

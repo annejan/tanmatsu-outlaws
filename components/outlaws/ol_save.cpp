@@ -7,6 +7,7 @@
 #include "ol_state.h"
 #include "ol_things.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,23 +15,36 @@
 
 namespace {
 
-const uint32_t MAGIC = 0x31534c4f, VERSION = 1;  // "OLS1"; another VERSION: an older one is not read
+const uint32_t MAGIC = 0x31534c4f;            // "OLS1"
+const uint32_t VERSION = 2, OLDEST = 2;       // 2: the first release, 0.1.0. Version 1 was in test builds only.
 const size_t MOST = 4 << 20;
 
-struct Head { uint32_t magic, version, size, sum; OlSaveInfo info; };
+// 64 bytes, little endian. The state follows, `size` bytes.
+struct Head
+{
+	uint32_t magic, version, size;
+	uint32_t sum;      // of all after this field, with the state
+	uint32_t edition;  // OlLevel::edition: the numbers in the state mean this one's walls and objects
+	OlSaveInfo info;
+	uint32_t spare[3];  // 0
+};
+static_assert(sizeof(OlSaveInfo) == 32 && sizeof(Head) == 64, "the file's layout");
 
 uint32_t sum(const uint8_t* d, size_t n, uint32_t h = 2166136261u)
 {
 	for (size_t i = 0; i < n; i++) { h = (h ^ d[i]) * 16777619u; }
 	return h;
 }
-uint32_t sum_of(const Head& h, const uint8_t* body) { return sum(body, h.size, sum((const uint8_t*)&h.info, sizeof h.info)); }
+uint32_t sum_of(const Head& h, const uint8_t* body)
+{
+	return sum(body, h.size, sum((const uint8_t*)&h.edition, sizeof h - offsetof(Head, edition)));
+}
 
 std::string beside(const char* path) { return std::string(path) + ".new"; }
 
 bool read_head(FILE* f, Head& h)
 {
-	if (fread(&h, 1, sizeof h, f) != sizeof h || h.magic != MAGIC || h.version != VERSION || h.size > MOST) { return false; }
+	if (fread(&h, 1, sizeof h, f) != sizeof h || h.magic != MAGIC || h.version < OLDEST || h.version > VERSION || h.size > MOST) { return false; }
 	h.info.level[sizeof h.info.level - 1] = 0;
 	return true;
 }
@@ -45,26 +59,29 @@ FILE* open(const char* path)
 
 }  // namespace
 
-bool ol_save_info(const char* path, OlSaveInfo* out)
+OlSaveKind ol_save_info(const char* path, OlSaveInfo* out)
 {
 	FILE* f = open(path);
-	if (!f) { return false; }
+	if (!f) { return OL_SAVE_NONE; }
 	Head h;
 	const bool ok = read_head(f, h);
 	fclose(f);
-	if (ok) { *out = h.info; }
-	return ok;
+	if (!ok) { return OL_SAVE_OTHER; }
+	*out = h.info;
+	return OL_SAVE_GOOD;
 }
 
 bool ol_save_write(const char* path, uint32_t number)
 {
 	const uint64_t start = ol_time_us();
 	OlState s;
+	s.version = VERSION;
 	ol_game_io(s);
 	Head h = {};
 	h.magic = MAGIC;
 	h.version = VERSION;
 	h.size = uint32_t(s.at);
+	h.edition = ol_level.edition;
 	h.info.number = number;
 	snprintf(h.info.level, sizeof h.info.level, "%s", ol_level.name.c_str());
 	h.info.difficulty = ol_level.difficulty;
@@ -73,6 +90,7 @@ bool ol_save_write(const char* path, uint32_t number)
 	uint8_t* all = (uint8_t*)ol_alloc_for_card(sizeof h + s.at);
 	if (!all) { ol_log("save: no memory for %u bytes", unsigned(s.at)); return false; }
 	OlState w;
+	w.version = VERSION;
 	w.data = all + sizeof h;
 	ol_game_io(w);
 	h.sum = sum_of(h, w.data);
@@ -111,11 +129,15 @@ bool ol_save_load(const char* path)
 	else if ((ok = ol_game_level(h.info.level, h.info.difficulty)))
 	{
 		OlState s;
+		s.version = h.version;
 		s.data = body;
 		s.size = h.size;
 		s.loading = true;
-		ol_game_io(s);
-		ok = s.ok && s.at == s.size;
+		if ((ok = h.edition == ol_level.edition))
+		{
+			ol_game_io(s);
+			ok = s.ok && s.at == s.size;
+		}
 		if (!ok) { ol_log("load %s: of another edition of the level", path); ol_game_free(); }
 	}
 	free(body);
