@@ -302,6 +302,9 @@ shows the hideout for that many seconds and writes `startcheck-done.txt`.
   `ol_film.cpp`, `head()`, `ol_app.cpp`, `play_level()`. Badge: no. Belongs: display.md, "Films in a codec".
 - A mouse button that chose "start" is still down when the game begins, and fires: leave it out until it was let go, as
   for the pad. A mouse-only test found it. Source: `ol_app.cpp`, `controls()`. Badge: no. Belongs: input.
+- The store's validator takes at most 256 characters in the description, and no comma or semicolon. Run it on the new
+  metadata at each update, before the tag: here an added sentence broke both rules. Source: `metadata/metadata.json`,
+  `schema.json` in the app repository. Badge: no. Belongs: release.md, "Pull request".
 
 ## The release build on the badge, 2026-12-29
 

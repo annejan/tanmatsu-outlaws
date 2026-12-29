@@ -1,6 +1,6 @@
 {
   "name": "Outlaws",
-  "description": "The western shooter by LucasArts from 1997 with a new engine. Bring your own data - make the folder /outlaws for the SD card from your copy of the game with the script in the repository. Tested with the Steam Remaster. The films of the Remaster can go along; the game plays without them too.",
+  "description": "The western shooter by LucasArts from 1997 with a new engine. Bring your own data - make the folder /outlaws for the SD card from your copy of the game with the script in the repository. Tested with the Steam Remaster. Its films can go along.",
   "repository_url": "https://github.com/annejan/tanmatsu-outlaws",
   "categories": [
     "games"
