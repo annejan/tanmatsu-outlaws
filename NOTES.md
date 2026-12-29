@@ -35,3 +35,54 @@ The last two are read in `ref/`, which git ignores.
   in the room around it. The hideout's RHSECRET has the leaf marked and its hole not.
 - A door that swings toward the player pushes the player aside. If there is no room it waits.
 - Spin angles count against the clock, seen from above; the yaw of an object with the clock.
+
+## Results (PC, 2026-12-29)
+
+- **Holes**: every usable sector, 8 directions, drawn twice with another colour under it; what differs was not drawn. 0
+  holes in 10 of 12 levels checked last; TRAIN 12 of 2408 views (a few pixels), CIVLWAR2 49 of 5064, mostly sectors whose
+  textures are not in the archives (13 names).
+- **Doors** (`doors`): from 2.5 units before each side, with every key: push, wait 4 s, walk. TOWN and TOWNEX 94 of 98
+  open, HIDEOUT 44 of 47. The rest are pushed into a tight corner, too low to walk through (HALL1), or worked by a switch
+  or a message (the mill, the cliff, the train, where they also shut again by themselves). All of TOWN's can be walked
+  through.
+- **Walking by chance** (`roam`): 10 minutes from 60 places in each of 16 levels: never outside a sector, no leaps. In
+  CIVLWAR2 39 ticks of 18,000 with a wall more than 0.15 units inside the player, in the others 0 to 10.
+- **The mine lift** (MINER): button, bottom door shuts, 72 units up with the player, top door opens, walk out. All by the
+  level's own script.
+- **Water**: fall in, drift with the current, swim up, climb out (CANYON).
+- The address and undefined-behaviour sanitizers find nothing in `roam` and `doors` of HIDEOUT, TOWN, MILL, WHARF, MINER,
+  CIVLWAR2 and TRAIN.
+
+Nothing was compared with the original game: the pictures were judged by eye, the rules by OutlawsVR's source.
+
+## Missing
+
+Enemies, weapons, pickups, HUD, sound, music, menus, saves, the level flow. In what is there:
+
+- INF: VELOCITY_X/Y/Z and EXPLODE do nothing; messages to objects (`!#id`) are not sent; the animated textures' sounds
+  are not played.
+- Objects do not stop the player; sprites on moving platforms move, other objects do not fall.
+- 3DO models are not drawn.
+- WHARF's water is purple under its red light; not compared.
+- The numbers of the walk, the water and the crouch are the files' and OutlawsVR's; the feel was not tried by hand. There is
+  no window and no keyboard yet.
+
+## Lessons for the skill
+
+- A cut-down engine can lend one function: The Force Engine's wall clipping and sorting link without its level, memory
+  and game code when unused functions go with `-ffunction-sections -Wl,--gc-sections` and its profiler header is
+  shadowed. Source: `components/outlaws/sources.cmake`, `shim/`, ad42c7c. Badge: no. Belongs: scaffold/patching.md.
+- Count undrawn pixels by drawing the view twice with two clear colours and comparing. One colour that "is never used"
+  gave false holes: the art used it. Source: `tools/host/host.cpp`, `undrawn()`. Badge: no. Belongs: diagnostics.md.
+- A walk by chance (random places, headings, jumps, pushes) with three counters (outside every sector, wall inside the
+  body, leaps) runs 10 minutes of play in a second and found the too low sloped ceilings and a rounding error in the
+  headroom. Pictures would not have shown them. Source: `tools/host/host.cpp`, `roam()`. Badge: no. Belongs:
+  diagnostics.md.
+- Test every door from both sides by program and print only those that fail: the list showed at once that doors without a
+  script have no wall marked as moving, and that the hand chose the wrong one of two openings. Source:
+  `tools/host/host.cpp`, `doors()`. Badge: no. Belongs: diagnostics.md.
+- A remaster on Steam can hold the whole old game beside the new art: 197 MB of 1997 archives in 7.4 GB. Source:
+  `SCOUT.md`, "The data". Badge: no. Belongs: choosing.md.
+- A project for another engine (OutlawsVR, Unreal, MIT) is worth reading for its rules when no source port exists: file
+  formats, script semantics and body numbers were usable at once, its engine code not at all. Source: `SCOUT.md`,
+  `components/outlaws/ol_inf.cpp`. Badge: no. Belongs: choosing.md.

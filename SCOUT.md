@@ -150,7 +150,15 @@ Against that: up to 1.8 times the walls, wide outdoor views, textures up to 256x
 floors with a division every few pixels. Estimate: 25 to 40 pictures a second at 400x200, the worst outdoor views near
 20 [G]. The first thing to measure on the badge is a still camera in HIDEOUT, TOWN and CANYON.
 
+After the PC build: a view visits 10 to 500 sectors, and more than 1,500 from one roof in TOWNEX that looks over the whole
+town. On the PC a picture takes 0.11 to 0.16 ms on average for each level; the worst of all views took 2.1 ms (that
+roof) and 0.3 to 1.3 ms in the other levels [M]. So the worst view costs about ten times the average: on the badge the
+number of sectors must have a limit, or the far ones a cheaper way. A PC time says nothing about PSRAM; the estimate
+stays a guess.
+
 ## The way there
+
+Steps 1 and 2 are done on the PC (see NOTES.md).
 
 1. PC build without a window: open the LAB files, load HIDEOUT, draw walls, floors, sky and sprites; then slopes, second
    and vertical adjoins; compare all levels for holes.
