@@ -1,0 +1,41 @@
+# The first measurement on the badge: fixed views, a walk and a spin.
+# On a PC the same: outlaws <folder> <this file after a line "bench"> <out>
+size 400 240 1
+level HIDEOUT
+view hideout-start 3 322.4 2.2 271.9 177
+view hideout-front 3 322.4 2.2 271.9 87
+view hideout-field 3 700 14 190 -50 5
+view hideout-barn 3 610 18 256 -90 10
+view hideout-worst 3 390.0 44.9 142.0 0
+shot hideout.raw
+stand 322.4 271.9 177
+path hideout-walk
+go 4 1 0 0
+go 4 1 0 45 1
+go 3 1 0 -40 1
+go 1 0 0 0 0 1
+go 4 1 0 0 1
+go 8 0 0 45
+end
+size 320 192 1
+view hideout-field-small 3 700 14 190 -50 5
+view hideout-worst-small 3 390.0 44.9 142.0 0
+size 400 240 1
+level TOWN
+view town-worst 3 93.5 17.1 476.0 180
+level CANYON
+view canyon-worst 3 572.9 -192.7 526.6 90
+stand 142 1035 90 12
+path canyon-walk
+go 5 1 0 20 1
+go 6 0 0 60
+end
+shot canyon.raw
+level TOWNEX
+view townex-roof 3 270.0 29.0 379.5 225
+shot townex.raw
+size 320 192 1
+view townex-roof-small 3 270.0 29.0 379.5 225
+size 400 240 1
+level HIDEOUT
+view hideout-again 2 322.4 2.2 271.9 177

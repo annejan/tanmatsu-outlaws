@@ -8,6 +8,8 @@
 //   at <x> <y> <z> <yaw> [pitch]   put the camera there (y: the eye)
 //   turn <degrees>          and pitch <degrees>
 //   shot <name>             a picture, 800x480
+//   size <width> <height> [pixel aspect]
+//   bench                   the rest of the file is a script for ol_bench.cpp
 //   round <name> <n>        n pictures all round
 //   holes <step>            look around in every sector; count undrawn pixels
 //   stand <x> <z> <yaw> [y]  put the player there
@@ -21,19 +23,24 @@
 #include <chrono>
 #include <math.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
 #include <vector>
 
+#include "ol_bench.h"
 #include "ol_files.h"
+#include "ol_game.h"
 #include "ol_inf.h"
 #include "ol_level.h"
 #include "ol_move.h"
+#include "ol_port.h"
 #include "ol_render.h"
 
-static const int W = 400, H = 200;
-static uint8_t s_pixels[W * H];
+static const int MAX_W = 400, MAX_H = 240;
+static int W = 400, H = 240;
+static uint8_t s_pixels[MAX_W * MAX_H];
 static OlCamera s_camera;
 static std::string s_out = ".";
 
@@ -42,10 +49,51 @@ static double now(void)
 	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// ---- ol_port.h ---------------------------------------------------------------
+
+uint64_t ol_time_us(void) { return uint64_t(now() * 1e6); }
+void ol_sleep_ms(unsigned) {}
+uint32_t ol_clock(void) { return uint32_t(std::chrono::steady_clock::now().time_since_epoch().count()); }
+static bool ol_quiet;
+void ol_log(const char* format, ...)
+{
+	if (ol_quiet) { return; }
+	va_list args;
+	va_start(args, format);
+	vprintf(format, args);
+	va_end(args);
+	printf("\n");
+}
+void* ol_alloc_for_card(size_t bytes) { return malloc(bytes); }
+bool ol_video_size(int width, int height)
+{
+	if (width > MAX_W || height > MAX_H) { return false; }
+	W = width;
+	H = height;
+	return true;
+}
+static uint8_t s_rgb[768];
+void ol_video_show(const uint8_t*, const uint8_t* rgb) { memcpy(s_rgb, rgb, 768); }
+bool ol_video_shot(const char* name)
+{
+	FILE* f = fopen((s_out + "/" + name + ".ppm").c_str(), "wb");
+	if (!f) { return false; }
+	fprintf(f, "P6\n800 480\n255\n");
+	for (int y = 0; y < 480; y++)
+	{
+		for (int x = 0; x < 800; x++) { fwrite(s_rgb + s_pixels[y * H / 480 * W + x * W / 800] * 3, 1, 3, f); }
+	}
+	fclose(f);
+	return true;
+}
+void ol_machine(OlMachine* out, bool) { *out = {}; }
+
+// ------------------------------------------------------------------------------
+
 // Pixels that nothing draws: those that differ with another colour below them.
 static int undrawn(const OlCamera& c)
 {
-	static uint8_t one[W * H], two[W * H];
+	static uint8_t one[MAX_W * MAX_H], two[MAX_W * MAX_H];
 	ol_render_clear = 255;
 	ol_render(one, c);
 	ol_render_clear = 16;
@@ -64,15 +112,8 @@ static void shot(const std::string& name)
 	const OlRenderStats r = ol_render_stats;
 	printf("%s: sector %d, at %.1f %.1f %.1f yaw %.0f; %.2f ms, %d sectors, %d segments, %d windows, %d sprites, depth %d, %d holes\n",
 	       name.c_str(), s_camera.sector, s_camera.x, s_camera.y, s_camera.z, s_camera.yaw, ms, r.sectors, r.segments, r.windows, r.sprites, r.depth, undrawn(s_camera));
-	FILE* f = fopen((s_out + "/" + name + ".ppm").c_str(), "wb");
-	if (!f) { return; }
-	const uint8_t* pal = ol_render_palette(s_camera.sector);
-	fprintf(f, "P6\n800 480\n255\n");
-	for (int y = 0; y < 480; y++)
-	{
-		for (int x = 0; x < 800; x++) { fwrite(pal + s_pixels[y * H / 480 * W + x / 2] * 3, 1, 3, f); }
-	}
-	fclose(f);
+	ol_video_show(s_pixels, ol_render_palette(s_camera.sector));
+	ol_video_shot(name.c_str());
 }
 
 static std::vector<int> s_items;
@@ -111,6 +152,7 @@ static void holes(int step)
 {
 	int bad = 0, views = 0;
 	double worst = 0, total = 0;
+	OlCamera slow = {};
 	for (size_t i = 0; i < ol_level.s.size(); i++)
 	{
 		const OlSector& s = ol_level.s[i];
@@ -135,7 +177,7 @@ static void holes(int step)
 			const double t = now();
 			ol_render(s_pixels, c);
 			const double ms = (now() - t) * 1000;
-			worst = std::max(worst, ms);
+			if (ms > worst) { worst = ms; slow = c; }
 			total += ms;
 			views++;
 			const int n = undrawn(c);
@@ -145,18 +187,12 @@ static void holes(int step)
 			}
 		}
 	}
-	printf("%s: %d of %d views with holes; %.2f ms, at worst %.2f\n", ol_level.name.c_str(), bad, views, total / std::max(1, views), worst);
+	printf("%s: %d of %d views with holes; %.2f ms, at worst %.2f at %.1f %.1f %.1f %.0f\n", ol_level.name.c_str(), bad, views, total / std::max(1, views), worst, slow.x, slow.y, slow.z, slow.yaw);
 }
 
 static void stand(float x, float z, float yaw, float y)
 {
-	OlBody& p = ol_player;
-	OlObject& o = *ol_level.player;
-	o.x = p.x = x; o.z = p.z = z; o.yaw = p.yaw = yaw;
-	p.pitch = p.vx = p.vy = p.vz = 0;
-	p.sector = std::max(0, ol_sector_at(x, y, z));
-	o.y = p.y = ol_level.s[p.sector].floor.at(x, z);
-	ol_object_move(&o, p.sector);
+	ol_game_stand(x, z, yaw, y);
 	eye();
 }
 
@@ -171,10 +207,9 @@ static void doors(void)
 		// From the middle of the long walls, two steps back.
 		for (size_t k = 0; k < ol_level.s[e.sector].w.size(); k++)
 		{
-			ol_level_load(std::string(ol_level.name).c_str(), 0);
-			ol_inf_load(ol_level.name.c_str());
-			ol_render_level();
-			ol_move_start();
+			ol_quiet = true;
+			ol_game_level(std::string(ol_level.name).c_str(), 0);
+			ol_quiet = false;
 			const OlSector& s = ol_level.s[e.sector];
 			const OlVertex a = s.v[s.w[k].v1], b = s.v[s.w[k].v2];
 			const float len = hypotf(b.x - a.x, b.z - a.z), side = s.clockwise ? 1 : -1;
@@ -272,7 +307,7 @@ int main(int argc, char** argv)
 	if (!ol_files_open(argv[1])) { fprintf(stderr, "no outlaws.lab in %s\n", argv[1]); return 1; }
 	FILE* script = fopen(argv[2], "r");
 	if (!script) { fprintf(stderr, "cannot read %s\n", argv[2]); return 2; }
-	ol_render_size(W, H);
+	ol_render_size(W, H, 1);
 	ol_inf_host = { has_item, nullptr, say, event, sound, ol_move_blocked };
 	char line[256];
 	while (fgets(line, sizeof line, script))
@@ -283,17 +318,17 @@ int main(int argc, char** argv)
 		const int n = sscanf(line, "%*s %f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4]);
 		if (!strcmp(cmd, "level"))
 		{
-			const double t = now();
-			if (!ol_level_load(name, 0)) { fprintf(stderr, "no level %s\n", name); return 1; }
-			ol_inf_load(name);
-			ol_render_level();
-			ol_move_start();
-			size_t walls = 0;
-			for (const OlSector& s : ol_level.s) { walls += s.w.size(); }
-			printf("%s: %zu sectors, %zu walls, %zu objects; textures %zu KB, sprites %zu KB; %.0f ms\n", name, ol_level.s.size(), walls,
-			       ol_level.objects.size(), ol_images_bytes() >> 10, ol_sprites_bytes() >> 10, (now() - t) * 1000);
+			if (!ol_game_level(name, 0)) { return 1; }
 			printf("  script: %d elevators, %d triggers, %d scrolls, %d not found\n", ol_inf_stats.elevators, ol_inf_stats.triggers, ol_inf_stats.scrolls, ol_inf_stats.missing);
 			eye();
+		}
+		else if (!strcmp(cmd, "size")) { ol_video_size(int(v[0]), int(v[1])); ol_render_size(W, H, v[2] > 0 ? v[2] : 1); }
+		else if (!strcmp(cmd, "bench"))
+		{
+			// The rest of the file is for ol_bench.cpp.
+			std::string text;
+			while (fgets(line, sizeof line, script)) { text += line; }
+			if (!ol_bench_run(text.data(), s_pixels, [] { return true; })) { return 1; }
 		}
 		else if (!strcmp(cmd, "at") && n >= 4)
 		{
