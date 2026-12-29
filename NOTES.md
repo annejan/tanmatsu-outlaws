@@ -59,7 +59,7 @@ Nothing was compared with the running original: the pictures were judged by eye,
 
 Health, pockets, pickups, nine weapons, outlaws with their states, sounds, the bar, restart, next level. The address and
 undefined-behaviour sanitizers find nothing in 16 levels at "good" and "ugly", 150 s each with a test player that cannot
-die (`bot`). That test player gets stuck often: in several levels it met few outlaws, in RANCH none. Not tried by hand,
+die (`bot`). That test player gets stuck often: in SIMMS it killed nobody in 140 s, and OFFICE has no outlaws at all. Not tried by hand,
 not run on a badge.
 
 Two archives beside each other (`tanmatsu.lab` of the first upload and `tanmatsu2.lab` from `pack.py --without=`) give
@@ -105,7 +105,7 @@ Rules that are guesses, not taken from the game or from OutlawsVR:
   `components/outlaws/ol_inf.cpp`. Badge: no. Belongs: choosing.md.
 - One script for the measuring run on the PC and on the badge, with the same views, walk and test player: bad lines and
   missing files show before the badge is used. Source: `components/outlaws/ol_bench.cpp`, `tools/bench/`. Badge: not yet.
-  Belongs: testing.md.
+  Belongs: diagnostics.md.
 - Check a pack by playing: the same scripted play from the pack and from the originals must give equal text and equal
   sound. It is quick and covers every level. Source: `tools/pack.py`, `tools/host/host.cpp`. Badge: no. Belongs:
   storage-memory.md.
@@ -115,8 +115,8 @@ Rules that are guesses, not taken from the game or from OutlawsVR:
   Source: `tools/pack.py --without`, `ol_files.cpp`. Badge: not yet. Belongs: storage-memory.md.
 - A test player with the sanitizers found objects outside the map (sector -1) that no picture showed. Source:
   `ol_test_player()`. Badge: no. Belongs: diagnostics.md.
-- Profile the game part before the badge: unpacking the bar's row-coded pictures took 24 % of all instructions and the
+- Profile the game part before the badge: drawing the bar and the weapon, mostly unpacking their row-coded pictures, took 24 % of all instructions and the
   floor search of standing outlaws 8 %. Keeping the pictures at screen size and resting cut the game part from 0.18-0.21
-  to 0.05 ms on the PC. Source: `ol_hud.cpp`, `ol_enemy.cpp`. Badge: not yet. Belongs: performance.md.
+  to 0.05 ms on the PC. Source: `ol_hud.cpp`, `ol_enemy.cpp`. Badge: not yet. Belongs: diagnostics.md.
 - Copy a test binary aside before the next build when it is still to be run: the first measuring build was overwritten.
-  Source: this project, 2026-12-29. Badge: no. Belongs: testing.md.
+  Source: this project, 2026-12-29. Badge: no. Belongs: shared-badge.md.
