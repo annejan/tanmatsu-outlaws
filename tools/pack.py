@@ -8,8 +8,8 @@
 Without a level: all of the campaign and the single missions. A file goes in
 when a level names it, or a file that a level names does, and so on. The rest
 of the list below goes in when no level is asked for: weapons, fonts, texts.
-Left out: other languages, the taunts of multiplayer, its maps, the high
-resolution art, and the levels' second copy in binary form. Every file begins
+Left out: other languages, the taunts of multiplayer (what the outlaws shout
+is in the same archive and goes in), its maps, the high resolution art, and the levels' second copy in binary form. Every file begins
 at a multiple of 512 bytes, so the card's controller reads it at once.
 
 Standard library only. It writes nothing but <out.lab>.
@@ -38,12 +38,15 @@ def main():
         sys.exit(__doc__)
     root, out, levels = args[0], args[1], [a.upper() for a in args[2:]]
     files = {}  # name: archive, offset, size, type
+    taunts = set()  # only when an item names them
     for path in lab.archives(root):
         taunt = os.path.basename(path).startswith("oltaunt")
         for name, offset, size, kind in lab.read_dir(path):
             name = name.upper()
-            if name not in files and not taunt:
+            if name not in files:
                 files[name] = (path, offset, size, kind)
+                if taunt:
+                    taunts.add(name)
     if not files:
         sys.exit(f"no .lab files in {root}")
 
@@ -72,6 +75,8 @@ def main():
             if name.endswith(tuple("." + t for t in WHOLE_TYPES)) or (name.endswith(".ITM") and name[0] in "IN"):
                 add(name)
         for name, (path, *_rest) in files.items():
+            if name in taunts:
+                continue
             if os.path.basename(path).startswith("olweap") or name.endswith((".NWX", ".WAV", ".ITM")):
                 add(name)
     while todo:

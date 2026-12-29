@@ -154,6 +154,19 @@ OlItem* ol_item_keep(const char* name)
 	return i;
 }
 
+OlItem* ol_item_of(const char* nwx)
+{
+	const std::string key = ol_upper(nwx);
+	for (OlItem* i : s_items) { if (i->name == key) { return i; } }
+	OlItem* i = new OlItem;
+	i->name = i->anim = key;
+	i->kept = true;
+	i->sprite = ol_sprite_load(nwx);
+	if (i->sprite) { i->sprite->kept = true; }
+	s_items.push_back(i);
+	return i;
+}
+
 OlItem* ol_item(const char* name)
 {
 	const std::string key = item_key(name);

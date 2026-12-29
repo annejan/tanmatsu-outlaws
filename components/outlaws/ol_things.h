@@ -51,7 +51,7 @@ OlPoint ol_player_eye(void);
 bool ol_shoot(OlPoint from, int sector, OlPoint dir, float range, float damage, bool blow);
 void ol_break_panes(const OlTrace& t);
 void ol_explode(OlPoint at, int sector, bool by_enemy, const OlObject* spare);
-OlObject* ol_effect(const char* item, OlPoint at, int sector);  // plays its picture once and is gone
+OlObject* ol_effect(const char* nwx, OlPoint at, int sector);  // plays its picture once and is gone
 void ol_drop(const char* item, OlPoint at, int sector);  // a thing to pick up
 void ol_throw_stick(OlPoint from, float yaw, float pitch, bool lit, float speed = 60, bool by_enemy = false);
 float ol_random(float from, float to);

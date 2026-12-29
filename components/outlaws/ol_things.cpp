@@ -401,9 +401,9 @@ void ol_break_panes(const OlTrace& t)
 	}
 }
 
-OlObject* ol_effect(const char* item, OlPoint at, int sector)
+OlObject* ol_effect(const char* nwx, OlPoint at, int sector)
 {
-	OlItem* i = ol_item(item);
+	OlItem* i = ol_item_of(nwx);
 	if (!i->sprite || i->sprite->chors.empty()) { return nullptr; }
 	OlObject* o = ol_object_new(i, sector, at.x, at.y, at.z, 0);
 	o->once = true;
@@ -446,7 +446,7 @@ void ol_explode(OlPoint at, int sector, bool by_enemy, const OlObject* spare)
 	const float radius = stick->real("RADIUS", 50), walls = stick->real("WALL_RADIUS", 15), damage = stick->real("DAMAGE", 12);
 	ol_sound_at("explode", at, 1.5f);
 	const OlPoint from = { at.x, at.y + 0.7f, at.z };
-	if (OlObject* o = ol_effect("tntboom", at, sector)) { o->height = 0; }
+	ol_effect("TNTBOOM.NWX", at, sector);
 	const OlPoint me = { ol_player.x, ol_player.y + ol_player.height / 2, ol_player.z };
 	const float d = distance(from, me);
 	if (d < radius && ol_sees(from, sector, me)) { ol_hurt(damage * falloff(d, radius), 0.5f, false); }

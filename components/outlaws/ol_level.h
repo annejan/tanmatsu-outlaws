@@ -104,6 +104,7 @@ bool ol_level_load(const char* name, uint32_t difficulty);
 void ol_level_free(void);
 OlItem* ol_item(const char* name);           // "gpistol" or "gpistol.itm"
 OlItem* ol_item_keep(const char* name);      // stays when the level goes
+OlItem* ol_item_of(const char* nwx);        // an item that is only a picture; it stays
 bool ol_item_known(const char* name);        // is there such a file?
 void ol_items_free(void);                    // the kept ones too
 OlObject* ol_object_new(OlItem* item, int sector, float x, float y, float z, float yaw);
