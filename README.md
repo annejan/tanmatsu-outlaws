@@ -10,9 +10,10 @@ and follows the rules that [OutlawsVR](https://github.com/outlawshub-arch/Outlaw
 |---|---|
 | In it | the campaign of nine levels with the films between them, seven extra levels, all weapons and items, enemies, sound, the CDs' music, the game's own menus, savegames |
 | Not in it | multiplayer, the training of the marshal, languages other than English |
-| Played by hand on the badge | the first level, with the keyboard, a mouse and a controller |
+| Played by hand on the badge | the first level, with the keyboard, a mouse and a controller (0.1.0); the new menus and the beginning of two films (0.2.0) |
+| Not tried by hand | loading from the new menu, the volumes, the subtitles, a film to its end, a controller in the new menus; scripts tried them on the PC |
 | Tested by scripts only | all 16 levels on the PC; that the campaign can be played to its end was not tried |
-| Speed | in the first level 45 to 58 pictures a second at 400x240, measured on the badge while it was played |
+| Speed | in the first level 45 to 58 pictures a second at 400x240, measured on the badge while it was played; films at their 12 pictures a second |
 
 ## The files on the SD card
 
@@ -23,7 +24,7 @@ One script makes the folder for the card from your game's folder. It needs Pytho
     cd tanmatsu-outlaws
     python3 tools/mkcard.py "<the game's folder>" outlaws
 
-Then copy the new folder `outlaws` to the top of the SD card. It takes 128 MB, and 581 MB more
+Then copy the new folder `outlaws` to the top of the SD card. It takes 131 MB, and 581 MB more
 with the films:
 
     /outlaws/tanmatsu.lab                       71.3 MB: what the badge needs of the .lab files
@@ -64,8 +65,16 @@ Enter, A on the controller or a click skips a film. Films and subtitles can be s
 options. The films speak English, with English subtitles. An older edition has the films in another format, which the
 script cannot read.
 
-A card that was made for version 0.1.0 still plays, with the plain menus of that version. For the game's own menus run
-the script again and copy the new `tanmatsu.lab`.
+### A card made for version 0.1.0
+
+It still plays, with the plain menus of that version. For the game's own menus and the films run the new script into a new
+folder. The music is the same:
+
+    git pull
+    python3 tools/mkcard.py "<the game's folder>" outlaws-0.2.0 --no-music
+
+Copy `tanmatsu.lab` (71.3 MB) from it over the one in `/outlaws` on the card, and the folder `films` (581 MB) beside it.
+`--no-films` makes the menus' part only. Leave the other files in `/outlaws`: savegames and settings go on.
 
 ## Keys
 

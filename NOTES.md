@@ -139,6 +139,9 @@ with that archive load with a new one and with the game's own folder; a save mad
 **The picture of a saved game** (0.2.0: 282x214 in 8 bits with its colours, 61 KB) stands behind the state, with a mark and
 a checksum of its own. The number stays 2: 0.1.0 reads `size` bytes of state and does not look further, and a file without
 a picture shows its level's name in the menu's window. 16 saves that the code of v0.1.0 wrote load in `badge_test`.
+The other way was tried on the PC too, with 0.2.0's files on the card: 0.2.0 plays each of the 16 levels for 20 s and saves
+with a picture; the program built from v0.1.0 loads all 16, saves the same state byte for byte, and after 20 s more of
+play by the same script it is in the same state as 0.2.0 (host commands `save <name> picture` and `load`).
 
 ## The menus
 
@@ -183,8 +186,9 @@ the usual Huffman tables) with IMA ADPCM, 22,050 Hz, stereo: 581 MB together, th
 - Passed over at once: no folder, no file, a file shorter than its head says. A picture that cannot be decoded ends the film.
 - On the PC, IN_SHB gives 4,971 of 4,971 pictures, and the sound matches ffmpeg's decoder (correlation 0.999).
 
-**Not yet tried on a badge (0.2.0):** how long the chip's decoder needs for a picture, whether films keep 12 pictures a
-second and their sound from the card, how long a menu takes to open, and whether the letters read well on the panel.
+On the badge (6d4aa7e, a test build, 2026-12-29): the chip's decoder needs 3.48 ms for a picture, 3.80 ms at most, of the 83
+ms that a picture may take. OP_CR: 101 pictures in 8.4 s, at 8.4 s of the film; IN_SHB: 72 in 6.0 s, at 6.0 s. Both were
+skipped then, so no film was seen to its end there.
 
 ## The release build against the one that was played
 
@@ -209,9 +213,13 @@ shows the hideout for that many seconds and writes `startcheck-done.txt`.
 - 3DO models are not drawn; the dynamite and the knife have small pictures of our own. MINECAR and QUADCUBE are not missed:
   no level, script or item names them, only the `.CHK` lists do, and `LOCAL.MSG` has a cheat "Runaway Minecar Toggle!".
 - The Remaster has 3D models for a table, the desk and the chair at the ranch and the ring of fire. We draw the original's
-  flat pictures of them. 0.1.0 drew nothing there: an object without an `.ITM` file is drawn with the picture of its name
-  (193 entries in the lists of all levels). The player walks through such things: the
-  original files give them no size. (`olremaster1.lab` does for four; the port does not read that archive.)
+  flat pictures of them. 0.1.0 drew nothing there: an object without an `.ITM` file is drawn with the picture of its name.
+  The object lists of all levels in the archives have 193 such things of 29 kinds; the 16 levels of this port have 148 of
+  28 kinds. The other 45 stand in seven levels that the port does not offer (CIVPOW2, INDY, MLTSIMMS, SHFORT, SHGRANRY,
+  SHGULCH, TOWN_2P). The player walks through such things: the original files give them no size. (`olremaster1.lab` does
+  for four; the port does not read that archive.)
+- CIVLWAR1 and CIVLWAR2 name 17 textures that are in no archive. C1WWWH1.PCX, on one wall in each, is there with 24 bits a
+  pixel, which `ol_pcx_load()` does not read. As in 0.1.0.
 - WHARF's purple water is right as far as the files tell: the level's own palette turns the blue entries of C1WATER to
   purple. OutlawsVR uses the same palettes. Not compared with the running original.
 
@@ -299,4 +307,13 @@ shows the hideout for that many seconds and writes `startcheck-done.txt`.
 
 - Start check of ba88e99 (0.1.0): first level loaded in 1,710 ms, 398 pictures in 8 s, 22.8 MB of PSRAM free, back to the launcher.
 - Then the owner played it by hand in a train, with the badge's keys: "Outlaws worked perfectly". They were asked to try saving, "Go on" and another level, and said first that they had not saved. Then they tried saving, loading and "Go on" after the power button: "all tested :-)". On the card: `save1.ols` and a later `save0.ols` of HIDEOUT, both format 2, and the save of the test build as `save0-other.ols`, as designed.
-- The files on the card are dated one hour early (UTC): the app sets no time zone. For the next version.
+- The files on the card are dated one hour early (UTC): the app sets no time zone. Right since 0.2.0, see below.
+
+## 0.2.0 on the badge, 2026-12-29
+
+- Test build of 6d4aa7e, with the new `tanmatsu.lab` and all films on the card. Before that it had started, played and saved
+  with a card for 0.1.0.
+- The owner played it by hand: "videos and menu look great". HIDEOUT loads in 2.0 to 2.3 s, saving when leaving takes 263 to
+  286 ms, the app went back to the launcher in order, and the savegames have the local time.
+- Not tried by hand: loading from the new menu, the volumes page, the subtitles, a film to its end, a controller in the new
+  menus. The owner said nothing about the sound of the films. The release build itself was not on a badge yet.

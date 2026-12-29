@@ -514,7 +514,14 @@ int main(int argc, char** argv)
 			eye();
 			status("play");
 		}
-		else if (!strcmp(cmd, "save")) { if (!ol_save_write((s_out + "/" + name).c_str(), 1)) { ol_log("not saved"); } status("save"); }
+		else if (!strcmp(cmd, "save"))  // save <name> [picture]: with one behind the state, as the app does it
+		{
+			static OlSavePicture p;
+			for (int i = 0; i < 768; i++) { p.rgb[i] = uint8_t(i); }
+			for (int i = 0; i < OL_SAVE_W * OL_SAVE_H; i++) { p.px[i] = uint8_t(i * 7); }
+			if (!ol_save_write((s_out + "/" + name).c_str(), 1, strstr(line, " picture") ? &p : nullptr)) { ol_log("not saved"); }
+			status("save");
+		}
 		else if (!strcmp(cmd, "load"))
 		{
 			OlSaveInfo i;
