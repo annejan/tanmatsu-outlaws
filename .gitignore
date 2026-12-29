@@ -3,4 +3,16 @@ build/
 *.lab
 *.kpf
 *.png
+!metadata/icon*.png
 *.ppm
+managed_components
+sdkconfig
+sdkconfig_*
+sdkconfig.old
+*.old
+.IDF_PATH
+.IDF_TOOLS_PATH
+/esp-idf
+/esp-idf-tools
+badgelink
+__pycache__
