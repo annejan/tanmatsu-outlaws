@@ -38,6 +38,7 @@ struct OlTexture {
 	int step = 0;
 	float rate = 10, wait = 0;
 	bool stopped = false;
+	bool own = false;            // the copy of one wall
 	bool placeholder = false;    // DEFAULT: never drawn
 };
 extern std::vector<OlImage> ol_images;
@@ -45,6 +46,9 @@ extern std::vector<OlTexture> ol_textures;
 int  ol_texture_load(const char* name);  // -1: none
 void ol_textures_free(void);
 void ol_textures_tick(float seconds);
+// A wall's own texture, that waits at a STOP, goes on (or goes to a step).
+// It becomes a copy when others use it too. False: this one never waits.
+bool ol_texture_step(int& texture, int to);
 
 struct OlCell { int w, h; uint32_t flags; uint32_t data, size; };
 struct OlFrame { int cell, x, y; uint32_t flags; };

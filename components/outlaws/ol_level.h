@@ -28,6 +28,7 @@ struct OlPlane {
 	int ref_sector = -1, ref_wall = -1;  // the hinge of a slope
 	float slope = 0;                     // 4096 is 90 degrees
 	bool sloped = false;
+	float scroll_x = 0, scroll_z = 0;    // how far a script moved the texture's corner
 	// Worked out by ol_plane_update(): height = a*x + b*z + c, texel = ...
 	float a = 0, b = 0, c = 0;
 	float ux = 0, uz = 0, u0 = 0, vx = 0, vz = 0, v0 = 0;

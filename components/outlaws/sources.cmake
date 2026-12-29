@@ -12,4 +12,4 @@ set(TFE_SOURCES
     TFE_Jedi/Renderer/RClassic_Float/rlightingFloat.cpp
     TFE_Jedi/Renderer/RClassic_Float/rwallFloat.cpp
 )
-set(OL_SOURCES ol_files.cpp ol_image.cpp ol_level.cpp ol_render.cpp ol_tfe.cpp)
+set(OL_SOURCES ol_files.cpp ol_image.cpp ol_inf.cpp ol_level.cpp ol_move.cpp ol_render.cpp ol_tfe.cpp)

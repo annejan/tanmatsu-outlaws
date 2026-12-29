@@ -161,6 +161,25 @@ void ol_textures_tick(float seconds)
 	}
 }
 
+bool ol_texture_step(int& texture, int to)
+{
+	const OlTexture from = ol_textures[texture];
+	bool stops = false;
+	for (const OlAtxStep& s : from.steps) { stops |= s.op == OlAtxStep::STOP; }
+	if (!stops) { return false; }
+	if (!from.own)
+	{
+		texture = int(ol_textures.size());
+		ol_textures.push_back(from);
+	}
+	OlTexture& t = ol_textures[texture];
+	t.own = true;
+	t.stopped = false;
+	t.wait = 0;
+	if (to >= 0) { t.step = std::min(to, int(t.steps.size()) - 1); }
+	return true;
+}
+
 OlSprite* ol_sprite_load(const char* name)
 {
 	const std::string key = ol_upper(name);

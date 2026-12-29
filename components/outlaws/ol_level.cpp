@@ -58,7 +58,7 @@ static void plane_update(const OlSector& s, OlPlane& p, bool floor)
 	p.c = p.y;
 	const bool on = s.flags & (floor ? SF_SLOPED_FLOOR : SF_SLOPED_CEILING);
 	const OlSector* ref = p.ref_sector >= 0 && p.ref_sector < int(ol_level.s.size()) ? &ol_level.s[p.ref_sector] : &s;
-	float cs, sn, ox, oz, across = 1;
+	float cs = 1, sn = 0, ox = 0, oz = 0, across = 1;
 	p.sloped = false;
 	if (on && p.ref_wall >= 0 && p.ref_wall < int(ref->w.size()))
 	{
@@ -91,6 +91,8 @@ static void plane_update(const OlSector& s, OlPlane& p, bool floor)
 		ox = p.ox;
 		oz = p.oy;
 	}
+	ox += p.scroll_x;
+	oz += p.scroll_z;
 	const float v = floor ? 8 : -8;
 	p.ux = -8 * cs / across;
 	p.uz = -8 * sn / across;

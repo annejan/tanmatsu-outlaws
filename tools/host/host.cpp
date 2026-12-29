@@ -10,6 +10,13 @@
 //   shot <name>             a picture, 800x480
 //   round <name> <n>        n pictures all round
 //   holes <step>            look around in every sector; count undrawn pixels
+//   stand <x> <z> <yaw> [y]  put the player there
+//   walk <seconds> [forward] [side] [run] [jump: 1, crouch: -1]   and film <name> <seconds> ... takes 8 pictures of it
+//   use                     push what is in front of the player
+//   give <id>               a key or a tool, by the number the script asks for
+//   inf [name]              the elevators
+//   roam <seconds> <seed>   walk by chance, run, jump, push what is in the way; count what goes wrong
+//   doors                   open every door from each side and go through
 #include <algorithm>
 #include <chrono>
 #include <math.h>
@@ -20,7 +27,9 @@
 #include <vector>
 
 #include "ol_files.h"
+#include "ol_inf.h"
 #include "ol_level.h"
+#include "ol_move.h"
 #include "ol_render.h"
 
 static const int W = 400, H = 200;
@@ -66,6 +75,38 @@ static void shot(const std::string& name)
 	fclose(f);
 }
 
+static std::vector<int> s_items;
+static bool s_any_item, s_quiet;
+static bool has_item(int id) { return s_any_item || std::find(s_items.begin(), s_items.end(), id) != s_items.end(); }
+static void say(int n) { if (!s_quiet) printf("  message %d\n", n); }
+static void event(const char* what) { if (!s_quiet) printf("  level: %s\n", what); }
+static void sound(const char* wav, int sector, bool loop, bool on) { if (on && !s_quiet) { printf("  sound %s%s in sector %d (%s)\n", wav, loop ? ", loop" : "", sector, ol_level.s[sector].name.c_str()); } }
+
+static void eye(void)
+{
+	s_camera.yaw = ol_player.yaw;
+	s_camera.pitch = ol_player.pitch;
+	ol_move_eye(&s_camera.x, &s_camera.y, &s_camera.z, &s_camera.sector);
+}
+static void run(float seconds, const OlInput& in)
+{
+	const float tick = 1 / 30.f;
+	for (int i = int(seconds / tick + 0.5f); i > 0; i--)
+	{
+		ol_textures_tick(tick);
+		ol_inf_tick(tick);
+		ol_move_tick(in, tick);
+	}
+	eye();
+}
+static void where(const char* what)
+{
+	const OlBody& p = ol_player;
+	const OlSector& s = ol_level.s[p.sector];
+	printf("%s: at %.2f %.2f %.2f yaw %.0f, speed %.1f, sector %d (%s), floor %.2f%s%s\n", what, p.x, p.y, p.z, p.yaw, hypotf(p.vx, p.vz), p.sector,
+	       s.name.c_str(), s.floor.at(p.x, p.z), p.on_ground ? "" : ", in the air", s.has(p.x, p.z) ? "" : ", OUTSIDE");
+}
+
 static void holes(int step)
 {
 	int bad = 0, views = 0;
@@ -107,14 +148,132 @@ static void holes(int step)
 	printf("%s: %d of %d views with holes; %.2f ms, at worst %.2f\n", ol_level.name.c_str(), bad, views, total / std::max(1, views), worst);
 }
 
+static void stand(float x, float z, float yaw, float y)
+{
+	OlBody& p = ol_player;
+	OlObject& o = *ol_level.player;
+	o.x = p.x = x; o.z = p.z = z; o.yaw = p.yaw = yaw;
+	p.pitch = p.vx = p.vy = p.vz = 0;
+	p.sector = std::max(0, ol_sector_at(x, y, z));
+	o.y = p.y = ol_level.s[p.sector].floor.at(x, z);
+	ol_object_move(&o, p.sector);
+	eye();
+}
+
+static void doors(void)
+{
+	s_any_item = s_quiet = true;
+	int tried = 0, opened = 0, passed = 0;
+	OlInfInfo e;
+	for (int i = 0; ol_inf_info(i, &e); i++)
+	{
+		if (e.stops < 2 || (strcmp(e.kind, "spin") && strcmp(e.kind, "slide"))) { continue; }
+		// From the middle of the long walls, two steps back.
+		for (size_t k = 0; k < ol_level.s[e.sector].w.size(); k++)
+		{
+			ol_level_load(std::string(ol_level.name).c_str(), 0);
+			ol_inf_load(ol_level.name.c_str());
+			ol_render_level();
+			ol_move_start();
+			const OlSector& s = ol_level.s[e.sector];
+			const OlVertex a = s.v[s.w[k].v1], b = s.v[s.w[k].v2];
+			const float len = hypotf(b.x - a.x, b.z - a.z), side = s.clockwise ? 1 : -1;
+			if (len < 5 || s.w[k].adjoin < 0) { continue; }
+			const float nx = -(b.z - a.z) / len * side, nz = (b.x - a.x) / len * side, mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+			// Beside what is behind the wall, not the top of the door.
+			const float room = ol_level.s[s.w[k].adjoin].floor.at(mx + nx, mz + nz);
+			stand(mx + nx * 2.5f, mz + nz * 2.5f, atan2f(-nx, -nz) * 180 / 3.14159265f, room + 2);
+			if (!ol_level.s[ol_player.sector].has(ol_player.x, ol_player.z) || ol_move_blocked(false)) { continue; }
+			tried++;
+			const bool taken = ol_move_use();
+			run(4, {});
+			ol_inf_info(i, &e);
+			const bool open = e.stop != 0;
+			opened += open;
+			// It may have pushed the player aside: from the same place again.
+			stand(mx + nx * 2.5f, mz + nz * 2.5f, atan2f(-nx, -nz) * 180 / 3.14159265f, room + 2);
+			run(1, { 1, 0, false, false, false });
+			const float through = -(ol_player.x - mx) * nx - (ol_player.z - mz) * nz;
+			passed += through > 2;
+			if (!open || through <= 2) { printf("  %d %s %s, from %.1f %.1f yaw %.0f: %s, %s, %.1f past it\n", i, e.name, e.kind, mx + nx * 2.5f, mz + nz * 2.5f, ol_player.yaw, taken ? "taken" : "no answer", open ? "open" : "shut", through); }
+		}
+	}
+	printf("%s: %d doors tried from a side, %d opened, %d walked through\n", ol_level.name.c_str(), tried, opened, passed);
+	s_any_item = s_quiet = false;
+}
+
+static void roam(float seconds, int seed)
+{
+	s_any_item = s_quiet = true;
+	srand(seed);
+	const float tick = 1 / 30.f;
+	std::vector<bool> seen(ol_level.s.size());
+	int outside = 0, inside_wall = 0, jumps = 0, still = 0, n = 0, places = 0;
+	double worst = 0, total = 0;
+	OlInput in = { 1, 0, true, false, false };
+	for (int i = 0; i < int(seconds / tick); i++)
+	{
+		OlBody& p = ol_player;
+		if (i % 300 == 0)
+		{
+			// Somewhere else, where there is room.
+			for (int guard = 0; guard < 200; guard++)
+			{
+				const OlSector& s = ol_level.s[rand() % ol_level.s.size()];
+				if (s.w.empty() || (s.flags & SF_NO_WALLS)) { continue; }
+				const OlWall& w = s.w[rand() % s.w.size()];
+				const OlVertex &a = s.v[w.v1], &b = s.v[w.v2];
+				const float len = std::max(0.01f, hypotf(b.x - a.x, b.z - a.z)), side = s.clockwise ? 1 : -1;
+				const float px = (a.x + b.x) / 2 + (b.z - a.z) / len * side * 1.5f, pz = (a.z + b.z) / 2 - (b.x - a.x) / len * side * 1.5f;
+				stand(px, pz, rand() % 360, s.floor.at(px, pz) + 0.5f);
+				if (ol_level.s[p.sector].has(p.x, p.z) && !ol_move_blocked(false)) { break; }
+			}
+			places++;
+		}
+		if (i % 20 == 0 && (rand() % 4 == 0 || still > 10))
+		{
+			if (still > 10) { ol_move_use(); }
+			ol_level.player->yaw = p.yaw = rand() % 360;
+			in.run = rand() % 2;
+			in.crouch = rand() % 12 == 0;
+		}
+		in.jump = rand() % 40 == 0;
+		// A swinging door is not a leap of the player's own.
+		const float x = p.x, y = p.y, z = p.z;
+		ol_inf_tick(tick);
+		const float x1 = ol_level.player->x, z1 = ol_level.player->z;
+		const double t = now();
+		ol_move_tick(in, tick);
+		const double ms = (now() - t) * 1000;
+		worst = std::max(worst, ms);
+		total += ms;
+		n++;
+		const float d = hypotf(p.x - x, p.z - z);
+		still = d < 0.05f ? still + 1 : 0;
+		seen[p.sector] = true;
+		jumps += hypotf(p.x - x1, p.z - z1) > 5;
+		if (!ol_level.s[p.sector].has(p.x, p.z))
+		{
+			if (outside++ < 3) { printf("  outside at %.2f %.2f %.2f, from %.2f %.2f %.2f, sector %d\n", p.x, p.y, p.z, x, y, z, p.sector); }
+		}
+		if (ol_move_blocked(false) && inside_wall++ < 3) { printf("  in a wall at %.2f %.2f %.2f, from %.2f %.2f %.2f, sector %d\n", p.x, p.y, p.z, x, y, z, p.sector); }
+	}
+	printf("%s: %.0f s from %d places: %d of %zu sectors, %d ticks outside, %d in a wall, %d leaps; %.3f ms a tick, at worst %.3f\n", ol_level.name.c_str(), seconds, places,
+	       int(std::count(seen.begin(), seen.end(), true)), seen.size(), outside, inside_wall, jumps, total / std::max(1, n), worst);
+	s_any_item = s_quiet = false;
+	eye();
+}
+
 int main(int argc, char** argv)
 {
+	setvbuf(stdout, nullptr, _IOLBF, 0);
 	if (argc < 3) { fprintf(stderr, "outlaws <folder with the LABs> <script> [output folder]\n"); return 2; }
 	if (argc > 3) { s_out = argv[3]; }
 	if (!ol_files_open(argv[1])) { fprintf(stderr, "no outlaws.lab in %s\n", argv[1]); return 1; }
 	FILE* script = fopen(argv[2], "r");
 	if (!script) { fprintf(stderr, "cannot read %s\n", argv[2]); return 2; }
 	ol_render_size(W, H);
+	ol_inf_host = { has_item, nullptr, say, event, sound, ol_move_blocked };
 	char line[256];
 	while (fgets(line, sizeof line, script))
 	{
@@ -126,16 +285,15 @@ int main(int argc, char** argv)
 		{
 			const double t = now();
 			if (!ol_level_load(name, 0)) { fprintf(stderr, "no level %s\n", name); return 1; }
+			ol_inf_load(name);
 			ol_render_level();
+			ol_move_start();
 			size_t walls = 0;
 			for (const OlSector& s : ol_level.s) { walls += s.w.size(); }
 			printf("%s: %zu sectors, %zu walls, %zu objects; textures %zu KB, sprites %zu KB; %.0f ms\n", name, ol_level.s.size(), walls,
 			       ol_level.objects.size(), ol_images_bytes() >> 10, ol_sprites_bytes() >> 10, (now() - t) * 1000);
-			if (ol_level.player)
-			{
-				const OlObject& p = *ol_level.player;
-				s_camera = { p.x, p.y + 5.2f, p.z, p.yaw, 0, p.sector };
-			}
+			printf("  script: %d elevators, %d triggers, %d scrolls, %d not found\n", ol_inf_stats.elevators, ol_inf_stats.triggers, ol_inf_stats.scrolls, ol_inf_stats.missing);
+			eye();
 		}
 		else if (!strcmp(cmd, "at") && n >= 4)
 		{
@@ -150,9 +308,40 @@ int main(int argc, char** argv)
 			sscanf(line, "%*s %*s %d", &views);
 			for (int i = 0; i < views; i++) { shot(std::string(name) + "_" + std::to_string(i)); s_camera.yaw += 360.f / views; }
 		}
+		else if (!strcmp(cmd, "stand") && n >= 3)
+		{
+			stand(v[0], v[1], v[2], n > 3 ? v[3] : 1e6f);
+			where("stand");
+		}
+		else if (!strcmp(cmd, "face")) { ol_level.player->yaw = ol_player.yaw = v[0]; ol_player.pitch = v[1]; eye(); }
+		else if (!strcmp(cmd, "walk")) { run(v[0], { n > 1 ? v[1] : 1, v[2], v[3] > 0, v[4] > 0, v[4] < 0 }); where("walk"); }
+		else if (!strcmp(cmd, "film"))
+		{
+			float w[5] = { 1, 1, 0, 0, 0 };
+			sscanf(line, "%*s %*s %f %f %f %f %f", &w[0], &w[1], &w[2], &w[3], &w[4]);
+			for (int i = 0; i < 8; i++) { shot(std::string(name) + "_" + std::to_string(i)); run(w[0] / 8, { w[1], w[2], w[3] > 0, w[4] > 0, w[4] < 0 }); }
+			where("film");
+		}
+		else if (!strcmp(cmd, "use")) { printf("use: %s\n", ol_move_use() ? "taken" : "nothing"); }
+		else if (!strcmp(cmd, "give")) { s_items.push_back(int(v[0])); }
+		else if (!strcmp(cmd, "inf"))
+		{
+			OlInfInfo e;
+			for (int i = 0; ol_inf_info(i, &e); i++)
+			{
+				if (*name && strcasecmp(name, e.name)) { continue; }
+				const OlSector& s = ol_level.s[e.sector];
+				printf("  %d %s: %s, sector %d at %.1f %.1f..%.1f %.1f, stop %d of %d, value %.2f%s%s\n", i, e.name, e.kind, e.sector, (s.min_x + s.max_x) / 2, s.floor.y, s.ceil.y,
+				       (s.min_z + s.max_z) / 2, e.stop, e.stops, e.value, e.moving ? ", moving" : "", e.locked ? ", needs an item" : "");
+			}
+		}
+		else if (!strcmp(cmd, "roam")) { roam(v[0], int(v[1])); }
+		else if (!strcmp(cmd, "doors")) { doors(); }
 		else if (!strcmp(cmd, "holes")) { holes(n > 0 && v[0] > 0 ? int(v[0]) : 45); }
 		else { fprintf(stderr, "what is: %s", line); return 2; }
 	}
 	fclose(script);
+	ol_inf_free();
+	ol_level_free();
 	return 0;
 }

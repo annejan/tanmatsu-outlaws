@@ -1,0 +1,18 @@
+version = 1
+
+# Source files carry their own SPDX headers; this file covers the rest. The
+# submodule components/tfe/TheForceEngine is another repository (GPL-2.0-only)
+# with its own licence file.
+
+[[annotations]]
+path = ["README.md", "NOTES.md", "SCOUT.md", "REUSE.toml", ".gitmodules", ".gitignore"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "MIT"
+
+# The program as a whole.
+[[annotations]]
+path = ["LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "GPL-2.0-only"
