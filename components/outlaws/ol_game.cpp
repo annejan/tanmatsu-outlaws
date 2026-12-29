@@ -72,13 +72,15 @@ bool ol_game_level(const char* name, uint32_t difficulty)
 		ol_inf_host = { ol_have_use, ol_take_use, script_says, script_event, script_sound, ol_move_blocked };
 		ol_hud_load();
 		if (s_new) { ol_new_game(); ol_weapon_new_game(); s_slot_then = 2; s_new = false; }
+		// The marshal comes to the ranch with empty hands.
+		if (!strcasecmp(wanted.c_str(), "RANCH")) { ol_pockets.clear(); s_slot_then = 1; }
 		ol_me.dead = false;
 		ol_me.health = std::max(ol_me.health, 5.f);  // not certain what a new level gives
 		ol_me.message_left = ol_me.red = 0;
 		s_name = wanted;
 		s_me_then = ol_me;
 		s_pockets_then = ol_pockets;
-		if (ol_weapon_slot() > 0) { s_slot_then = ol_weapon_slot(); }
+		if (ol_weapon_slot() > 0 && !ol_pockets.empty()) { s_slot_then = ol_weapon_slot(); }
 		ol_weapon_start(s_slot_then);
 		ol_things_load();
 	}

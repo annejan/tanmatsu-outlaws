@@ -337,7 +337,13 @@ static void load_objects(const std::string& name, uint32_t difficulty)
 		if (at < 0) { at = ol_sector_at(o->x, o->y, o->z); }
 		ol_object_move(o, at);
 		ol_level.objects.push_back(o);
-		if (o->item->name == "PLAYER" && !ol_level.player) { ol_level.player = o; }
+		// The makers left things beside the map (MINER has a start there): the
+		// start is the last one inside its sector.
+		if (o->item->name == "PLAYER")
+		{
+			const bool inside = at >= 0 && ol_level.s[at].has(o->x, o->z);
+			if (!ol_level.player || inside) { ol_level.player = o; }
+		}
 	}
 }
 

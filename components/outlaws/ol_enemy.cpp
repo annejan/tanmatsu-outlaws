@@ -499,7 +499,13 @@ void ol_enemies_load(void)
 	ol_enemies_free();
 	for (OlObject* o : ol_level.objects)
 	{
-		if (!ol_enemy_is(o->item) || !o->item->sprite || o->item->sprite->chors.empty()) { continue; }
+		if (!ol_enemy_is(o->item) || !o->item->sprite || o->item->sprite->chors.empty() || o->sector < 0) { continue; }
+		if (!ol_level.s[o->sector].has(o->x, o->z))
+		{
+			const int sector = ol_sector_at(o->x, o->y + 1, o->z);
+			if (sector < 0) { continue; }  // beside the map
+			ol_object_move(o, sector);
+		}
 		const Kind* k = kind_of(o->item);
 		if (k->radius <= 0) { continue; }  // only a voice
 		// One named outlaw may have several places: here the first one counts.

@@ -456,6 +456,7 @@ int main(int argc, char** argv)
 		{
 			char how[16] = "bad";
 			sscanf(line, "%*s %*s %15s", how);
+			ol_game_new();
 			if (!ol_game_level(name, difficulty(how))) { return 1; }
 			eye();
 			status("play");
@@ -517,6 +518,7 @@ int main(int argc, char** argv)
 	fclose(script);
 	if (s_wav) { fclose(s_wav); }
 	ol_game_free();
+	ol_sound_free(true);
 	ol_items_free();
 	return 0;
 }
