@@ -136,6 +136,13 @@ itself. `badge_test` holds the number: a change of the format fails there.
 files would not do: an earlier `tools/pack.py` left out the comments of the level files. Saves of all 16 levels written
 with that archive load with a new one and with the game's own folder; a save made without `olpatch4.lab` is refused.
 
+## The release build against the one that was played
+
+905cd5c was played by hand. Since then in the app: walls and things worked out once for a picture (196 pictures the same
+bytes); the savegame's head, the level's edition and what the lists say; the power button leaves from the lists; the
+start check; the name. The release build itself has not run on a badge. `startcheck.txt` is there to try it: the app
+shows the hideout for that many seconds and writes `startcheck-done.txt`.
+
 ## Editions of the game
 
 - The Remaster's `olgeo.lab` holds the first four levels of the campaign and `olpatch1.lab` the other five; `olpatch4.lab`
@@ -215,3 +222,8 @@ with that archive load with a new one and with the game's own folder; a save mad
   in small letters let 35 MB of taunts in. Source: `tools/pack.py`. Badge: no. Belongs: release.md, step 6.
 - The port kit's menu brings a font under OFL-1.1, also when the app has no font of its own: name it in `LICENSE`,
   `license_type` and `LICENSES/`. Source: `port-kit/components/tpk_menu/src/tpk_menu_font.c`. Belongs: release.md, REUSE.
+- A header that the test build finds by chance can be missing in the release build's own component list: `esp_app_desc.h`
+  needs `esp_app_format` in `PRIV_REQUIRES`. PC tests with stubs do not see it. Build the release after each new include.
+  Source: `components/outlaws/CMakeLists.txt`, f78d83b. Badge: no. Belongs: release.md, "Release build and debug build".
+- Before players' saves count: what does the automatic save do to a file that this version cannot read? It wrote over it.
+  Now that file gets another name. Source: `ol_app.cpp`, `save_by_itself()`. Badge: no. Belongs: release.md, "An update".
