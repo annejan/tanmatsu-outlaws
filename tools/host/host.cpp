@@ -35,6 +35,7 @@
 #include "ol_game.h"
 #include "ol_inf.h"
 #include "ol_level.h"
+#include "ol_menu.h"
 #include "ol_music.h"
 #include "ol_save.h"
 #include "ol_move.h"
@@ -349,6 +350,52 @@ static void roam(float seconds, int seed)
 	eye();
 }
 
+// A page of the game's own menus, with made-up places: menu <look>
+static void menu(const char* look)
+{
+	static uint16_t page[OL_PAGE_W * OL_PAGE_H];
+	static uint8_t window[OL_WINDOW_W * OL_WINDOW_H], rgb[768], frame[400 * 240];
+	if (!ol_menu_open()) { ol_log("menu: the pictures are not there"); return; }
+	OlPage p;
+	auto rows = [&](std::initializer_list<const char*> list) { for (const char* t : list) { p.rows.push_back({ t, "" }); } };
+	if (!strcmp(look, "main"))
+	{
+		p.look = OL_LOOK_TRAIN;
+		p.title = ol_word(6006, "");
+		rows({ ol_word(6041, ""), ol_word(6000, ""), ol_word(6003, ""), "CHOOSE A LEVEL", ol_word(6004, ""), ol_word(6005, "") });
+	}
+	else if (!strcmp(look, "difficulty")) { p.look = OL_LOOK_FIRE; p.title = ol_word(6014, ""); rows({ ol_word(6010, ""), ol_word(6011, ""), ol_word(6012, ""), ol_word(6013, "") }); p.row = 1; }
+	else if (!strcmp(look, "pause")) { p.title = ol_word(6040, ""); rows({ ol_word(6050, ""), ol_word(6054, ""), ol_word(6055, ""), ol_word(6053, ""), ol_word(6051, ""), ol_word(6052, ""), ol_word(6056, "") }); }
+	else if (!strcmp(look, "load") || !strcmp(look, "save"))
+	{
+		p.look = *look == 'l' ? OL_LOOK_LOAD : OL_LOOK_SAVE;
+		p.title = ol_word(*look == 'l' ? 6055 : 6054, "");
+		rows({ "The town  12 min", "The hideout  4 min", "The town  9 min", "The canyon  41 min", "EMPTY", "EMPTY", "EMPTY", "EMPTY", "EMPTY", ol_word(6013, "") });
+		for (int i = 4; i < 9; i++) { p.rows[i].dim = true; }
+		p.row = 1;
+		if (ol_level.player)
+		{
+			ol_video_size(400, 240);
+			ol_render_size(400, 240, 1);
+			ol_game_draw(frame);
+			memcpy(rgb, ol_game_palette(), 768);
+			for (int y = 0; y < OL_WINDOW_H; y++) { for (int x = 0; x < OL_WINDOW_W; x++) { window[y * OL_WINDOW_W + x] = frame[y * 240 / OL_WINDOW_H * 400 + 42 + x * 316 / OL_WINDOW_W]; } }
+			p.window = window;
+			p.window_rgb = rgb;
+		}
+	}
+	else if (!strcmp(look, "volumes")) { p.look = OL_LOOK_VOLUMES; p.title = ol_word(7600, ""); int n = 90; for (int w : { 5109, 5110, 5111, 5112, 5113 }) { p.rows.push_back({ ol_word(w, ""), "", n -= 13 }); } rows({ ol_word(7601, "") }); p.pointer_x = 500; p.pointer_y = 300; }
+	else if (!strcmp(look, "options")) { p.look = OL_LOOK_OPTIONS; p.title = ol_word(7500, ""); p.rows = { { "DISABLE CUTSCENES", "OFF" }, { "SUBTITLES", "ON" }, { "PICTURES A SECOND", "OFF" }, { ol_word(7711, ""), "" } }; p.row = 1; }
+	else if (!strcmp(look, "levels")) { p.look = OL_LOOK_LEVELS; p.title = ol_word(5107, ""); for (int i = 0; i < ol_level_count; i++) { p.rows.push_back({ ol_levels[i].title, "" }); } p.split = ol_campaign_count; rows({ ol_word(6013, "") }); p.row = 3; }
+	else { p.look = OL_LOOK_PAPER; p.title = ol_word(900, ""); p.note = "The hideout"; p.row = -1; }
+	ol_menu_draw(page, p);
+	FILE* f = fopen((s_out + "/menu-" + look + ".ppm").c_str(), "wb");
+	if (!f) { return; }
+	fprintf(f, "P6\n%d %d\n255\n", int(OL_PAGE_W), int(OL_PAGE_H));
+	for (uint16_t c : page) { const uint8_t rgb8[3] = { uint8_t((c >> 11) * 255 / 31), uint8_t((c >> 5 & 63) * 255 / 63), uint8_t((c & 31) * 255 / 31) }; fwrite(rgb8, 1, 3, f); }
+	fclose(f);
+}
+
 int main(int argc, char** argv)
 {
 	setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -462,6 +509,7 @@ int main(int argc, char** argv)
 			ol_log("music: %u gaps, %u us of work for %.0f s", gaps, us, seconds);
 		}
 		else if (!strcmp(cmd, "picture")) { picture(name); }
+		else if (!strcmp(cmd, "menu")) { menu(name); }
 		else if (!strcmp(cmd, "status")) { status("status"); }
 		else if (!strcmp(cmd, "outlaws")) { outlaws(); }
 		else if (!strcmp(cmd, "sees"))

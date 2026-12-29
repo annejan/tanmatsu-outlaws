@@ -5,7 +5,7 @@
 // INTERFLR.NWX is the bar of the game's small picture, 320 wide, its frame starts at the middle of the bottom edge,
 // and so do those of the weapons.
 #include "ol_hud.h"
-#include "ol_files.h"
+#include "ol_font.h"
 #include "ol_image.h"
 #include "ol_items.h"
 #include "ol_level.h"
@@ -27,11 +27,7 @@ int s_w = 400, s_h = 240;
 const int CARDS = 38;  // how far above the edge the cards stand: by eye, not certain
 OlSprite *s_bar, *s_numbers, *s_health, *s_heart;
 
-// LAF: a table from the character to a glyph, the glyphs, at the end their pixels.
-struct Font { uint8_t* data = nullptr; int ascent = 0, first = 0, last = -1, glyphs = 0, pixels = 0; };
-Font s_font;
-
-int32_t le32(const uint8_t* p) { int32_t v; memcpy(&v, p, 4); return v; }
+OlFont s_font;
 
 OlSprite* load(const char* name)
 {
@@ -145,17 +141,6 @@ void cards(uint8_t* out, int value, int x, const uint8_t (*shades)[256])
 	}
 }
 
-const uint8_t* glyph(char ch, int* advance)
-{
-	const int code = uint8_t(ch);
-	if (!s_font.data || code < s_font.first || code > s_font.last) { *advance = 4; return nullptr; }
-	uint16_t at;
-	memcpy(&at, s_font.data + 32 + (code - s_font.first) * 2, 2);
-	const uint8_t* g = s_font.data + s_font.glyphs + at * 16;
-	*advance = int8_t(g[4]);
-	return g;
-}
-
 // The view through the scope: the ring of the game's picture with its cross in
 // the middle and the glass almost as high as the screen, black beside it. The
 // original leaves the ring small, with the zoomed picture only in the glass:
@@ -196,60 +181,25 @@ void ol_hud_load(void)
 	s_numbers = load("NUMBERS.NWX");
 	s_health = load("INTNERGY.NWX");
 	s_heart = load("INTHEART.NWX");
-	const char* name = "INFO.LAF";
-	size_t size = 0;
-	uint8_t* d = ol_file_load(name, &size);
-	if (!d) { return; }
-	const int first = size > 40 ? le32(d + 24) : 0, last = size > 40 ? le32(d + 28) : -1;
-	bool ok = size > 40 && first >= 0 && last >= first && last < 256 && size >= size_t(32 + (last - first + 1) * 2);
-	const int glyphs = 32 + (last - first + 1) * 2, pixels = ok ? int(size) - le32(d + 4) : 0;
-	ok = ok && pixels > glyphs && pixels <= int(size);
-	for (int i = 0; ok && i <= last - first; i++)
-	{
-		uint16_t at;
-		memcpy(&at, d + 32 + i * 2, 2);
-		const uint8_t* g = d + glyphs + at * 16;
-		ok = size_t(glyphs) + at * 16 + 16 <= size;
-		if (!ok) { break; }
-		const int64_t from = pixels + int64_t(le32(g)), w = le32(g + 8), h = le32(g + 12);
-		ok = from >= 0 && w >= 0 && h >= 0 && w < 256 && h < 256 && from + w * h <= int64_t(size);
-	}
-	if (!ok) { ol_log("font %s: not as expected", name); free(d); return; }
-	s_font.data = d;
-	s_font.ascent = le32(d + 12);
-	s_font.glyphs = glyphs;
-	s_font.pixels = pixels;
-	s_font.first = first;
-	s_font.last = last;
+	s_font.load("INFO.LAF");
 }
 
-int ol_text_width(const char* text)
-{
-	int w = 0, advance;
-	for (; *text; text++) { glyph(*text, &advance); w += advance; }
-	return w;
-}
+int ol_text_width(const char* text) { return s_font.width(text); }
 
 void ol_text(uint8_t* out, int x, int y, const char* text, uint8_t colour)
 {
 	for (; *text; text++)
 	{
-		int advance;
-		const uint8_t* g = glyph(*text, &advance);
-		if (g)
+		const OlGlyph g = s_font.glyph(*text);
+		for (int j = 0; g.px && j < g.h; j++)
 		{
-			const uint8_t* p = s_font.data + s_font.pixels + le32(g);
-			const int w = le32(g + 8), h = le32(g + 12), gx = x + int8_t(g[5]), gy = y + s_font.ascent + int8_t(g[6]);
-			for (int j = 0; j < h; j++)
+			for (int i = 0; i < g.w; i++)
 			{
-				for (int i = 0; i < w; i++)
-				{
-					if (!p[j * w + i] || gx + i < 0 || gx + i >= s_w || gy + j < 0 || gy + j >= s_h) { continue; }
-					out[(gy + j) * s_w + gx + i] = colour;
-				}
+				const int gx = x + g.x + i, gy = y + g.y + j;
+				if (g.px[j * g.w + i] && gx >= 0 && gx < s_w && gy >= 0 && gy < s_h) { out[gy * s_w + gx] = colour; }
 			}
 		}
-		x += advance;
+		x += g.advance;
 	}
 }
 
