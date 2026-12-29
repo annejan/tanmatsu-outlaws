@@ -46,17 +46,45 @@ int ol_render_clear = -1;
 
 static const int MAX_DEPTH = 40, MAX_VISITS = 6000, MAX_COLUMNS = 400, MAX_ROWS = 240;
 
+// The heights of a surface at a wall's two ends.
+struct Edge { float a, b; float at(float t) const { return a + (b - a) * t; } };
+struct Band { Edge anchor; const OlPart* part; const OlTexture* tex; };
+// What a wall and a thing need before their first pixel. One picture can look
+// into a sector through 200 windows, most of them a column or two wide: this
+// is worked out once for a picture.
+struct Setup {
+	float length;
+	Edge floor, ceil, lo[2], hi[2];  // of the wall's own sector, and of the openings
+	int next[2], n;                  // the sectors behind, the lower one first
+	Band bands[3];                   // the solid parts from below
+	int parts;
+	const OlTexture* sign;
+};
+struct Seen {  // a thing
+	float z, left, down, sx, sy;
+	int x0, x1, r0, r1;  // columns with both ends, rows without the last
+	const OlSprite* sprite;
+	const OlCell* cell;
+	const uint8_t* light;
+	bool mirrored;
+};
+
 // What the renderer keeps for a sector: the walls as the engine sees them.
 struct View {
 	std::vector<RWall> walls;
 	std::vector<WallCached> cached;
 	std::vector<vec2_float> v;
-	int frame = -1, first = 0, count = 0;
+	std::vector<Seen> things;
+	int frame = -1, first = 0, count = 0, things_frame = -1;
 };
 struct Window { int x0, x1; int16_t *top, *bot; };  // by column; rows top <= y < bot
 struct Opening { int segment, next; Window win; int mid; float z; };
 
 static std::vector<View> s_views;
+static std::vector<Setup> s_setups;           // of the walls in this picture
+static std::vector<int> s_setup_of;           // by sector and wall; below 0: not yet
+static std::vector<int> s_setup_used;         // the places in it
+static std::vector<int> s_setup_first;        // the first wall of a sector in it
 static std::vector<int16_t> s_arena;
 static size_t s_arena_at;
 static uint8_t s_cmaps[8][32 * 256];
@@ -138,6 +166,12 @@ void ol_render_level(void)
 	s_cmap_is = -1;
 	s_views.clear();
 	s_views.resize(ol_level.s.size());
+	s_setup_first.clear();
+	int walls = 0;
+	for (const OlSector& s : ol_level.s) { s_setup_first.push_back(walls); walls += int(s.w.size()); }
+	s_setup_of.assign(walls, -1);
+	s_setup_used.clear();
+	s_setups.clear();
 	for (size_t i = 0; i < ol_level.s.size(); i++)
 	{
 		const OlSector& s = ol_level.s[i];
@@ -342,15 +376,58 @@ static bool window_trim(Window& w)
 	return w.x0 <= w.x1;
 }
 
-// The heights of a surface at a wall's two ends.
-struct Edge { float a, b; float at(float t) const { return a + (b - a) * t; } };
 static Edge edge(const OlPlane& p, const OlVertex& a, const OlVertex& b) { return { p.at(a.x, a.z), p.at(b.x, b.z) }; }
 
-struct Band { Edge anchor; const OlPart* part; const OlTexture* tex; };
-
-static void sprites(const OlSector& s, const Window& win, const float* depth);
+static void sprites(const OlSector& s, View& view, const Window& win, const float* depth);
 
 static int cmap_of(const OlSector& s) { return s.cmap >= 0 && s.cmap < 8 ? s.cmap : 0; }
+
+static const Setup& setup(int sector, int wall)
+{
+	int& at = s_setup_of[s_setup_first[sector] + wall];
+	if (at >= 0) { return s_setups[at]; }
+	at = int(s_setups.size());
+	s_setup_used.push_back(s_setup_first[sector] + wall);
+	s_setups.emplace_back();
+	Setup& q = s_setups.back();
+	const OlSector& s = ol_level.s[sector];
+	const OlWall& w = s.w[wall];
+	const OlVertex &a = s.v[w.v1], &b = s.v[w.v2];
+	q.length = hypotf(b.x - a.x, b.z - a.z);
+	q.floor = edge(s.floor, a, b);
+	q.ceil = edge(s.ceil, a, b);
+	int& n = q.n;
+	n = 0;
+	if (w.adjoin >= 0) { q.next[n++] = w.adjoin; }
+	if (w.dadjoin >= 0) { q.next[n++] = w.dadjoin; }
+	if (n == 2 && ol_level.s[q.next[0]].floor.y > ol_level.s[q.next[1]].floor.y) { std::swap(q.next[0], q.next[1]); }
+	for (int k = 0; k < n; k++)
+	{
+		const OlSector& o = ol_level.s[q.next[k]];
+		q.lo[k] = edge(o.floor, a, b);
+		q.hi[k] = edge(o.ceil, a, b);
+		// The sector behind draws the sky in the place of the wall's part.
+		if (k == n - 1 && (o.flags & (SF_NO_WALLS | SF_SKY_TOP))) { q.hi[k] = { 1e6f, 1e6f }; }
+		if (k == 0 && (o.flags & SF_SKY_BOTTOM)) { q.lo[k] = { -1e6f, -1e6f }; }
+	}
+	// The solid parts: under the first opening, between, over the last.
+	q.parts = 0;
+	auto band = [&](const OlPart& p, Edge anchor) { q.bands[q.parts++] = { anchor, &p, placeholder(p.tex) ? nullptr : texture(p.tex) }; };
+	const Edge base = { s.floor.y, s.floor.y };
+	if (!n) { band(w.mid, base); }
+	else
+	{
+		band(w.bot, base);
+		if (n == 2) { band(w.mid, q.hi[0]); }
+		const OlSector& upper = ol_level.s[q.next[n - 1]];
+		band(w.top, upper.ceil.sloped ? base : Edge{ upper.ceil.y, upper.ceil.y });
+		// A part without a picture shows what is behind it, a shut one the middle picture.
+		if (!q.bands[0].tex) { q.lo[0] = { -1e6f, -1e6f }; }
+		if (!q.bands[q.parts - 1].tex) { q.hi[n - 1] = { 1e6f, 1e6f }; }
+	}
+	q.sign = w.sign.tex >= 0 && !placeholder(w.sign.tex) ? texture(w.sign.tex) : nullptr;
+	return q;
+}
 
 static void draw(int index, const Window& win, int depth_level, float near_z)
 {
@@ -420,41 +497,15 @@ static void draw(int index, const Window& win, int depth_level, float near_z)
 	{
 		RWallSegmentFloat* seg = &segs[i];
 		const OlWall& w = s.w[seg->srcWall->wall->id];
-		const OlVertex &a = s.v[w.v1], &b = s.v[w.v2];
-		const float length = hypotf(b.x - a.x, b.z - a.z);
-		const Edge fl = edge(s.floor, a, b), ce = edge(s.ceil, a, b);
-
-		// The sectors behind, the lower one first.
-		int next[2], n = 0;
-		if (w.adjoin >= 0) { next[n++] = w.adjoin; }
-		if (w.dadjoin >= 0) { next[n++] = w.dadjoin; }
-		if (n == 2 && ol_level.s[next[0]].floor.y > ol_level.s[next[1]].floor.y) { std::swap(next[0], next[1]); }
-		Edge lo[2], hi[2];
-		for (int k = 0; k < n; k++)
-		{
-			const OlSector& o = ol_level.s[next[k]];
-			lo[k] = edge(o.floor, a, b);
-			hi[k] = edge(o.ceil, a, b);
-			// The sector behind draws the sky in the place of the wall's part.
-			if (k == n - 1 && (o.flags & (SF_NO_WALLS | SF_SKY_TOP))) { hi[k] = { 1e6f, 1e6f }; }
-			if (k == 0 && (o.flags & SF_SKY_BOTTOM)) { lo[k] = { -1e6f, -1e6f }; }
-		}
-		// The solid parts from below: under the first opening, between, over the last.
-		Band bands[3];
-		int parts = 0;
-		auto band = [&](const OlPart& p, Edge anchor) { bands[parts++] = { anchor, &p, placeholder(p.tex) ? nullptr : texture(p.tex) }; };
+		const Setup& q = setup(index, seg->srcWall->wall->id);
+		const float length = q.length;
+		const Edge &fl = q.floor, &ce = q.ceil, *lo = q.lo, *hi = q.hi;
+		const int* next = q.next;
+		int n = q.n;
+		const Band* bands = q.bands;
+		const int parts = q.parts;
 		const Edge base = { s.floor.y, s.floor.y };
-		if (!n) { band(w.mid, base); }
-		else
-		{
-			band(w.bot, base);
-			if (n == 2) { band(w.mid, hi[0]); }
-			const OlSector& upper = ol_level.s[next[n - 1]];
-			band(w.top, upper.ceil.sloped ? base : Edge{ upper.ceil.y, upper.ceil.y });
-			// A part without a picture shows what is behind it, a shut one the middle picture.
-			if (!bands[0].tex) { lo[0] = { -1e6f, -1e6f }; }
-			if (!bands[parts - 1].tex) { hi[n - 1] = { 1e6f, 1e6f }; }
-		}
+		const OlTexture* sign = q.sign;
 
 		Window win_k[2];
 		for (int k = 0; k < n; k++)
@@ -463,7 +514,6 @@ static void draw(int index, const Window& win, int depth_level, float near_z)
 			if (!win_k[k].top) { n = k; break; }
 		}
 		const float num = solveForZ_Numerator(seg);
-		const OlTexture* sign = w.sign.tex >= 0 && !placeholder(w.sign.tex) ? texture(w.sign.tex) : nullptr;
 		for (int x = seg->wallX0; x <= seg->wallX1; x++)
 		{
 			float dx = 0;
@@ -605,33 +655,28 @@ static void draw(int index, const Window& win, int depth_level, float near_z)
 	openings.resize(first_opening);
 
 	const uint32_t sprites_from = ol_clock();
-	sprites(s, win, depth);
+	sprites(s, view, win, depth);
 	ol_render_time.sprites += ol_clock() - sprites_from;
 	s_curWallSeg = first_out;
 	s_arena_at = arena;
 }
 
-static void sprites(const OlSector& s, const Window& win, const float* depth)
+// The things of a sector that can be on the screen, the furthest first. The
+// sector's light is set.
+static void see_things(const OlSector& s, std::vector<Seen>& list)
 {
-	struct Item { const OlObject* o; float x, z; };
-	static Item list[256];
-	int n = 0;
-	for (const OlObject* o : s.objects)
-	{
-		if (o->hidden || !o->item->sprite || n == 256) { continue; }
-		const float x = o->x - s_camera.x, z = o->z - s_camera.z;
-		const Item it = { o, x * s_cos - z * s_sin, x * s_sin + z * s_cos };
-		if (it.z >= 1) { list[n++] = it; }
-	}
-	std::sort(list, list + n, [](const Item& a, const Item& b) { return a.z > b.z; });
+	list.clear();
 	const float cx = s_rcfltState.projOffsetX, cy = s_rcfltState.projOffsetY;
-	for (int i = 0; i < n; i++)
+	for (const OlObject* p : s.objects)
 	{
-		const OlObject& o = *list[i].o;
+		const OlObject& o = *p;
+		if (o.hidden || !o.item->sprite) { continue; }
+		const float dx = o.x - s_camera.x, dz = o.z - s_camera.z, z = dx * s_sin + dz * s_cos;
+		if (z < 1) { continue; }
 		const OlSprite& sp = *o.item->sprite;
 		if (o.chor < 0 || o.chor >= int(sp.chors.size())) { continue; }
 		// Which side of it do we see? View 0 is the front, the next is from its left.
-		const float to_camera = atan2f(s_camera.x - o.x, s_camera.z - o.z) * (180 / PI);
+		const float to_camera = atan2f(-dx, -dz) * (180 / PI);
 		const int dirs = sp.chors[o.chor].dirs;
 		const int dir = ((int(lroundf((o.yaw - to_camera) / 360 * dirs)) % dirs) + dirs) % dirs;
 		const int f = sp.frame(o.chor, dir, o.time, o.once);
@@ -639,39 +684,58 @@ static void sprites(const OlSector& s, const Window& win, const float* depth)
 		const OlFrame& frame = sp.frames[f];
 		const OlCell& cell = sp.cells[frame.cell];
 		if (!cell.w || !cell.h) { continue; }
-		const float z = list[i].z, sx = s_rcfltState.focalLength / z / 16, sy = s_rcfltState.focalLenAspect / z / 16;
-		const float left = cx + list[i].x * 16 * sx + frame.x * sx, right = left + cell.w * sx;
-		const float up = cy - (o.y - s_camera.y) * 16 * sy + frame.y * sy, down = up + cell.h * sy;
-		const int x0 = std::max(win.x0, int(ceilf(left - 0.5f))), x1 = std::min(win.x1, int(ceilf(right - 0.5f)) - 1);
-		if (x0 > x1 || down <= 0 || up >= s_height) { continue; }
-		const uint8_t* light = computeLighting(z, 0);
-		if (!light) { light = s_identity; }
-		const int r0 = row_of(up), r1 = row_of(down);
+		Seen q;
+		q.z = z;
+		q.sx = s_rcfltState.focalLength / z / 16;
+		q.sy = s_rcfltState.focalLenAspect / z / 16;
+		q.left = cx + (dx * s_cos - dz * s_sin) * 16 * q.sx + frame.x * q.sx;
+		const float right = q.left + cell.w * q.sx, up = cy - (o.y - s_camera.y) * 16 * q.sy + frame.y * q.sy;
+		q.down = up + cell.h * q.sy;
+		q.x0 = std::max(0, int(ceilf(q.left - 0.5f)));
+		q.x1 = std::min(s_width - 1, int(ceilf(right - 0.5f)) - 1);
+		if (q.x0 > q.x1 || q.down <= 0 || up >= s_height) { continue; }
+		q.r0 = row_of(up);
+		q.r1 = row_of(q.down);
+		q.sprite = &sp;
+		q.cell = &cell;
+		q.light = computeLighting(z, 0);
+		if (!q.light) { q.light = s_identity; }
+		q.mirrored = frame.flags & 0x100;
+		list.push_back(q);
+	}
+	std::stable_sort(list.begin(), list.end(), [](const Seen& a, const Seen& b) { return a.z > b.z; });
+}
+
+static void sprites(const OlSector& s, View& view, const Window& win, const float* depth)
+{
+	if (view.things_frame != s_drawFrame) { view.things_frame = s_drawFrame; see_things(s, view.things); }
+	for (const Seen& q : view.things)
+	{
+		const int x0 = std::max(win.x0, q.x0), x1 = std::min(win.x1, q.x1);
+		const OlCell& cell = *q.cell;
 		static OL_FAST uint8_t pixels[1024];
 		int have = -1;
-		bool seen = false;
 		for (int x = x0; x <= x1; x++)
 		{
-			if (z >= depth[x]) { continue; }
-			const int y0 = std::max(r0, int(win.top[x])), y1 = std::min(r1, int(win.bot[x]));
+			if (q.z >= depth[x]) { continue; }
+			const int y0 = std::max(q.r0, int(win.top[x])), y1 = std::min(q.r1, int(win.bot[x]));
 			if (y0 >= y1) { continue; }
-			int c = std::clamp(int((x + 0.5f - left) / sx), 0, cell.w - 1);
-			if (frame.flags & 0x100) { c = cell.w - 1 - c; }
-			if (c != have) { sp.column(cell, c, pixels); have = c; }
-			seen = true;
-			const uint32_t step = uint32_t(65536 / sy);
-			uint32_t at = uint32_t(std::max(0.f, (down - (y0 + 0.5f)) / sy) * 65536);
+			int c = std::clamp(int((x + 0.5f - q.left) / q.sx), 0, cell.w - 1);
+			if (q.mirrored) { c = cell.w - 1 - c; }
+			if (c != have) { q.sprite->column(cell, c, pixels); have = c; }
+			const uint32_t step = uint32_t(65536 / q.sy);
+			uint32_t at = uint32_t(std::max(0.f, (q.down - (y0 + 0.5f)) / q.sy) * 65536);
 			uint8_t* out = s_display + y0 * s_width + x;
 			for (int y = y0; y < y1; y++, out += s_width, at -= step)
 			{
 				const uint32_t v = at >> 16;
 				if (v >= uint32_t(cell.h)) { continue; }
 				const uint8_t p = pixels[v];
-				if (p >= 16) { *out = light[p]; }
+				if (p >= 16) { *out = q.light[p]; }
 				else if (p) { *out = s_shades[p][*out]; }
 			}
 		}
-		ol_render_stats.sprites += seen;
+		ol_render_stats.sprites += have >= 0;
 	}
 }
 
@@ -695,6 +759,10 @@ void ol_render(uint8_t* pixels, const OlCamera& camera)
 	s_drawFrame++;
 	s_nextWall = s_curWallSeg = 0;
 	s_arena_at = 0;
+	// Only the entries of the last picture are to be forgotten.
+	for (int i : s_setup_used) { s_setup_of[i] = -1; }
+	s_setup_used.clear();
+	s_setups.clear();
 	Window all = window_new(0, s_width - 1);
 	for (int x = 0; x < s_width; x++) { all.top[x] = 0; all.bot[x] = s_height; }
 	draw(camera.sector, all, 0, 0);

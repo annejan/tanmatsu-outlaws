@@ -3,7 +3,7 @@
 ## Where it stands
 
 The whole game but its cutscenes, on the PC without a window (`tools/host`) and as the badge's app, which is tested on
-the PC on a scripted badge (`tools/host/badge`). Nothing has run on the badge itself.
+the PC on a scripted badge (`tools/host/badge`). It was measured and played by hand on the badge: see "On the badge".
 
 ## Sources
 
@@ -55,12 +55,39 @@ The last two are read in `ref/`, which git ignores.
 
 Nothing was compared with the running original: the pictures were judged by eye, the rules by OutlawsVR's source.
 
-## The game part (PC only so far)
+## On the badge (2026-12-29)
+
+**The measuring run** (`tools/bench/measure.txt`, a build between b9179a0 and 2023306, without outlaws, no sound), at
+400x240 unless said otherwise, pictures a second:
+
+| View | | View | |
+|---|---|---|---|
+| HIDEOUT start | 55.9 | TOWN worst | 54.3 |
+| HIDEOUT front | 43.1 | CANYON worst | 58.9 |
+| HIDEOUT field | 38.7 (47.8 at 320x192) | CANYON walk | 91.6 |
+| HIDEOUT barn | 55.5 | TOWNEX roof | 20.6 (24.4 at 320x192) |
+| HIDEOUT worst | 38.0 (48.7 at 320x192) | HIDEOUT walk | 77.0 |
+
+Levels load in 0.9 (CANYON) to 2.75 s (TOWNEX), of that 0.4 to 0.7 s reading. Least free: 22.6 MB of PSRAM, 135 KB of
+internal RAM. No late refresh of the panel. Drawing uses one core. Three pictures from the badge against the PC's: 77, 12
+and 50 of 96,000 pixels differ, by a texel at an edge.
+
+**Played by hand**, build 905cd5c: "It played well . . also with mouse and controller". From its log, HIDEOUT in real play,
+16 to 47 outlaws awake: 44.6 to 57.7 pictures a second, game 2.1 to 3.4 ms, draw 10 to 15.8 ms, 0 gaps in the music, sound
+at most 6 % and music 11 to 38 % of a core, load 2.3 s (1.9 s the second time), `save0.ols` 230 KB in 0.2 s, written at the
+level's start and when leaving. Not known: what they did in detail, whether "Go on" was tried, other levels, the volume of
+music against effects.
+
+**The roof of TOWNEX** took 46 ms to draw: 1626 windows into only 103 different sectors, one of them 205 times, and more
+than half of the windows are one column wide. Each worked out the sector's walls and things again (13 ms for 6 sprites).
+Now that is done once for a picture. 196 pictures of 16 levels are the same bytes as before; on the PC the roof takes 1.49
+in place of 2.02 ms and the field of HIDEOUT 0.72 in place of 0.84. Not measured on the badge yet.
+
+## The game part
 
 Health, pockets, pickups, nine weapons, outlaws with their states, sounds, the bar, restart, next level. The address and
 undefined-behaviour sanitizers find nothing in 16 levels at "good" and "ugly", 150 s each with a test player that cannot
-die (`bot`). That test player gets stuck often: in SIMMS it killed nobody in 140 s, and OFFICE has no outlaws at all. Not tried by hand,
-not run on a badge.
+die (`bot`). That test player gets stuck often: in SIMMS it killed nobody in 140 s, and OFFICE has no outlaws at all.
 
 Two archives beside each other (`tanmatsu.lab` of the first upload and `tanmatsu2.lab` from `pack.py --without=`) give
 the same results and the same sound, bit for bit, as the original archives over all 16 levels.
@@ -84,7 +111,7 @@ A level's LVT names an MSC file: cues, each with CD tracks and a jump. The last 
 (`2`: the second, else the first), so that TOWN plays trk08a, trk06a, trk03a and begins again. The start menu plays trk03a.
 A task of low priority on the second core reads 32 KB at a time and decodes with stb_vorbis (its memory: 190 KB of a fixed
 256 KB) into a ring of 1.5 s; the audio task only adds the ring to the effects. Against ffmpeg's decoder the samples differ
-by 1 of 32768 at most. On the PC 2 ms of work for a second of music; on the badge not measured.
+by 1 of 32768 at most. On the PC 2 ms of work for a second of music; on the badge 11 to 38 % of the second core.
 
 ## Savegames
 
@@ -109,7 +136,6 @@ sanitizers mind.
 - 3DO models are not drawn; the dynamite and the knife have small pictures of our own, two models are missing.
 - WHARF's purple water is right as far as the files tell: the level's own palette turns the blue entries of C1WATER to
   purple. OutlawsVR uses the same palettes. Not compared with the running original.
-- The feel of walking and shooting was not tried by hand.
 
 ## Lessons for the skill
 
@@ -160,3 +186,7 @@ sanitizers mind.
   `badge_test.cpp`, `savegames()`. Badge: no. Belongs: diagnostics.md.
 - The camera light of The Force Engine (the headlamp) is the lantern of Outlaws: no new drawing code. Source:
   `ol_render_lamp()`. Badge: no. Belongs: scaffold/patching.md.
+- A portal renderer can look into one sector through 200 windows in one picture. Count windows, different sectors and
+  widths before you tune a loop: work that hangs on the sector or the wall alone belongs in a cache for one picture, and
+  the pictures must stay the same bytes. Source: `ol_render.cpp`, `setup()`, `see_things()`. Badge: the cost, not yet the
+  gain. Belongs: display.md.
