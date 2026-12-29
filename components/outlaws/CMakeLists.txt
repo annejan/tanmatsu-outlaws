@@ -21,7 +21,7 @@ idf_component_register(
     INCLUDE_DIRS port
     PRIV_INCLUDE_DIRS shim . ${TFE}
     REQUIRES tpk_menu
-    PRIV_REQUIRES esp_timer badge-bsp tpk_audio tpk_display tpk_sdlog tpk_crashlog tpk_badge_hid tpk_profiler
+    PRIV_REQUIRES esp_app_format esp_timer badge-bsp tpk_audio tpk_display tpk_sdlog tpk_crashlog tpk_badge_hid tpk_profiler
     LDFRAGMENTS linker.lf
 )
 if(CMAKE_BUILD_EARLY_EXPANSION)
