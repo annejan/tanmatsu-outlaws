@@ -52,19 +52,38 @@ bool ol_texture_step(int& texture, int to);
 
 struct OlCell { int w, h; uint32_t flags; uint32_t data, size; };
 struct OlFrame { int cell, x, y; uint32_t flags; };
-struct OlChor { float fps; int dirs, frames; uint32_t grid; };
+// A command in an animation, that comes after `at` pictures were shown.
+struct OlChorStep { int at; int op, value; };
+enum OlChorOp { CHOR_END = -1, CHOR_LOOP = -2, CHOR_SOUND = -3, CHOR_GOTO = -4, CHOR_EVENT = -5, CHOR_GONE = -8 };
+struct OlChor {
+	float fps; int dirs, frames; uint32_t grid;
+	int length;                      // pictures of one side
+	bool loops;
+	std::vector<OlChorStep> steps;   // without END and LOOP
+	float seconds(void) const { return length / (fps > 0 ? fps : 1); }
+};
 struct OlSprite {
 	std::string name;
 	uint8_t* data = nullptr;
+	size_t size = 0;
+	bool kept = false;           // stays when the level goes
 	std::vector<OlCell> cells;
 	std::vector<OlFrame> frames;
 	std::vector<OlChor> chors;
 	// The frame of an animation after `seconds`, seen from one of `dirs` sides.
-	int frame(int chor, int dir, float seconds) const;
+	// With `hold` one that does not loop stays at its last picture.
+	int frame(int chor, int dir, float seconds, bool hold = false) const;
 	// One column, the bottom pixel first.
 	void column(const OlCell& c, int x, uint8_t* out) const;
+	// One row from the left, 0 is the top one. Only for a cell of rows (flag 2).
+	void row(const OlCell& c, int y, uint8_t* out) const;
 };
+// The next command of an animation that is due after `seconds`; `cursor` starts
+// at 0 and counts on, also through the rounds of one that loops.
+bool ol_chor_step(const OlChor& c, float seconds, int& cursor, OlChorStep& out);
 OlSprite* ol_sprite_load(const char* name);
-void ol_sprites_free(void);
+// A plain picture in the place of a 3D model: w times h, the bottom row first.
+OlSprite* ol_sprite_make(const char* name, int w, int h, const uint8_t* pixels);
+void ol_sprites_free(bool all);  // or only those that are not kept
 size_t ol_images_bytes(void);
 size_t ol_sprites_bytes(void);

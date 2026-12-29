@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "ol_bench.h"
+#include "ol_enemy.h"
 #include "ol_files.h"
 #include "ol_game.h"
 #include "ol_inf.h"
@@ -37,11 +38,14 @@
 #include "ol_move.h"
 #include "ol_port.h"
 #include "ol_render.h"
+#include "ol_sound.h"
+#include "ol_things.h"
 
 static const int MAX_W = 400, MAX_H = 240;
 static int W = 400, H = 240;
 static uint8_t s_pixels[MAX_W * MAX_H];
 static OlCamera s_camera;
+static FILE* s_wav;  // the sound of the game, 16 bits, 2 channels, 22050 a second
 static std::string s_out = ".";
 
 static double now(void)
@@ -147,6 +151,84 @@ static void where(const char* what)
 	printf("%s: at %.2f %.2f %.2f yaw %.0f, speed %.1f, sector %d (%s), floor %.2f%s%s\n", what, p.x, p.y, p.z, p.yaw, hypotf(p.vx, p.vz), p.sector,
 	       s.name.c_str(), s.floor.at(p.x, p.z), p.on_ground ? "" : ", in the air", s.has(p.x, p.z) ? "" : ", OUTSIDE");
 }
+
+// ---- The game itself -----------------------------------------------------------
+
+static void picture(const std::string& name)
+{
+	ol_game_draw(s_pixels);
+	ol_video_show(s_pixels, ol_game_palette());
+	ol_video_shot(name.c_str());
+}
+static void status(const char* what)
+{
+	const OlEnemyCount c = ol_enemy_count();
+	printf("%s: at %.1f %.1f %.1f yaw %.0f pitch %.0f, sector %d; health %.2f, armour %.0f, weapon %d with %d and %d; outlaws %d, alive %d, awake %d; kills %d%s%s\n", what, ol_player.x,
+	       ol_player.y, ol_player.z, ol_player.yaw, ol_player.pitch, ol_player.sector, ol_me.health, ol_me.armour, ol_weapon_slot(), ol_weapon_loaded(), ol_weapon_reserve(), c.all, c.alive,
+	       c.awake, ol_me.kills, ol_me.message_left > 0 ? "; says: " : "", ol_me.message_left > 0 ? ol_me.message.c_str() : "");
+}
+static void outlaws(void)
+{
+	OlEnemyInfo e;
+	for (int i = 0; ol_enemy_info(i, &e); i++)
+	{
+		printf("  %d %s: %s, at %.1f %.1f %.1f yaw %.0f, sector %d, health %.1f, confidence %.1f, panic %.1f, %d shots, %d hits\n", i, e.name, e.state, e.x, e.y, e.z, e.yaw, e.sector,
+		       e.health, e.confidence, e.panic, e.shots, e.hits);
+	}
+}
+// Aims at the nearest outlaw in sight, with the hand of a middling player.
+static bool aim(OlControls& in, float seconds)
+{
+	OlEnemyInfo e, best = {};
+	float near = 90;
+	const OlPoint eye = ol_player_eye();
+	for (int i = 0; ol_enemy_info(i, &e); i++)
+	{
+		const float d = hypotf(e.x - eye.x, e.z - eye.z);
+		if (d >= near || !strcmp(e.state, "dead") || !ol_sees(eye, ol_player.sector, { e.x, e.y + 4, e.z })) { continue; }
+		near = d;
+		best = e;
+	}
+	if (!best.name) { return false; }
+	const float yaw = atan2f(best.x - eye.x, best.z - eye.z) * 57.29578f, pitch = atan2f(best.y + 4 - eye.y, near) * 57.29578f;
+	const float turn = remainderf(yaw - ol_player.yaw, 360), look = pitch - ol_player.pitch;
+	in.turn = std::clamp(turn, -240 * seconds, 240 * seconds);
+	in.look = std::clamp(look, -120 * seconds, 120 * seconds);
+	if (ol_weapon_loaded() == 0 && ol_weapon_reserve() == 0) { in.hand.choose = ol_have("ICART") > 0 ? 3 : 1; }
+	in.hand.fire = fabsf(turn) < 3 && fabsf(look) < 3;
+	return true;
+}
+// Turns with whatever is held down; `film`: so many pictures of it.
+static void act(float seconds, OlControls in, bool bot, const std::string& film, int pictures)
+{
+	const float tick = 1 / 30.f;
+	const int n = std::max(1, int(seconds / tick + 0.5f));
+	int still = 0;
+	for (int i = 0; i < n; i++)
+	{
+		OlControls now = in;
+		if (bot)
+		{
+			const float x = ol_player.x, z = ol_player.z;
+			if (!aim(now, tick))
+			{
+				now.move.forward = 1;
+				now.move.run = true;
+				if (ol_random_int(90) == 0) { now.turn = ol_random(-60, 60); }
+				if (still > 8) { now.turn = float(ol_random_int(200) + 40); now.use = true; still = 0; }
+			}
+			ol_game_tick(now, tick);
+			still = hypotf(ol_player.x - x, ol_player.z - z) < 0.1f && now.move.forward > 0 ? still + 1 : 0;
+		}
+		else { ol_game_tick(now, tick); }
+		in.use = in.hand.reload = false;
+		in.hand.choose = in.hand.turn = 0;
+		if (s_wav) { static int16_t sound[2 * 735]; ol_sound_mix(sound, 735); fwrite(sound, 4, 735, s_wav); }
+		if (pictures > 0 && (i + 1) % std::max(1, n / pictures) == 0) { picture(film + "_" + std::to_string(i / std::max(1, n / pictures))); }
+	}
+	eye();
+}
+static uint32_t difficulty(const char* name) { return !strcasecmp(name, "good") ? OL_GOOD : !strcasecmp(name, "ugly") ? OL_UGLY : OL_BAD; }
 
 static void holes(int step)
 {
@@ -308,7 +390,6 @@ int main(int argc, char** argv)
 	FILE* script = fopen(argv[2], "r");
 	if (!script) { fprintf(stderr, "cannot read %s\n", argv[2]); return 2; }
 	ol_render_size(W, H, 1);
-	ol_inf_host = { has_item, nullptr, say, event, sound, ol_move_blocked };
 	char line[256];
 	while (fgets(line, sizeof line, script))
 	{
@@ -318,7 +399,8 @@ int main(int argc, char** argv)
 		const int n = sscanf(line, "%*s %f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4]);
 		if (!strcmp(cmd, "level"))
 		{
-			if (!ol_game_level(name, 0)) { return 1; }
+			ol_inf_host = { has_item, nullptr, say, event, sound, ol_move_blocked };
+			if (!ol_game_level(name, OL_EVERYTHING)) { return 1; }
 			printf("  script: %d elevators, %d triggers, %d scrolls, %d not found\n", ol_inf_stats.elevators, ol_inf_stats.triggers, ol_inf_stats.scrolls, ol_inf_stats.missing);
 			eye();
 		}
@@ -370,13 +452,71 @@ int main(int argc, char** argv)
 				       (s.min_z + s.max_z) / 2, e.stop, e.stops, e.value, e.moving ? ", moving" : "", e.locked ? ", needs an item" : "");
 			}
 		}
+		else if (!strcmp(cmd, "play"))
+		{
+			char how[16] = "bad";
+			sscanf(line, "%*s %*s %15s", how);
+			if (!ol_game_level(name, difficulty(how))) { return 1; }
+			eye();
+			status("play");
+		}
+		else if (!strcmp(cmd, "again")) { ol_game_again(); eye(); status("again"); }
+		else if (!strcmp(cmd, "sound")) { ol_sound_open(22050); s_wav = fopen((s_out + "/" + name).c_str(), "wb"); }
+		else if (!strcmp(cmd, "picture")) { picture(name); }
+		else if (!strcmp(cmd, "status")) { status("status"); }
+		else if (!strcmp(cmd, "outlaws")) { outlaws(); }
+		else if (!strcmp(cmd, "sees"))
+		{
+			OlEnemyInfo e;
+			const OlPoint from = ol_player_eye();
+			for (int i = 0; ol_enemy_info(i, &e); i++)
+			{
+				if (!ol_sees(from, ol_player.sector, { e.x, e.y + 4, e.z })) { continue; }
+				const float dx = e.x - from.x, dy = e.y + 4 - from.y, dz = e.z - from.z, d = sqrtf(dx * dx + dy * dy + dz * dz);
+				const OlTrace t = ol_trace(from, ol_player.sector, { dx / d, dy / d, dz / d }, d, true);
+				printf("  %d %s %s at %.1f %.1f %.1f, %.0f away; a shot: %d after %.1f, sector %d wall %d at %.1f %.1f %.1f, flags %x\n", i, e.name, e.state, e.x, e.y, e.z, d, t.kind, t.t,
+				       t.sector, t.wall, t.at.x, t.at.y, t.at.z, t.wall >= 0 ? ol_level.s[t.sector].w[t.wall].flags : 0);
+			}
+		}
+		else if (!strcmp(cmd, "immortal")) { ol_me.immortal = true; }
+		else if (!strcmp(cmd, "pocket")) { ol_give(name, std::max(1, atoi(line + 7 + strlen(name) + 1))); }
+		else if (!strcmp(cmd, "pockets")) { for (const OlCarried& c : ol_pockets) { printf("  %s %d\n", c.item.c_str(), c.count); } }
+		else if (!strcmp(cmd, "act") || !strcmp(cmd, "bot"))
+		{
+			// act <seconds> [pictures] [w|s|a|d run jump crouch fire other reload use weapon=n name=x]
+			OlControls in = {};
+			float seconds = 1;
+			std::string film = "act";
+			int pictures = 0, k = 0;
+			for (char* word = strtok(line, " \t\r\n"); word; word = strtok(nullptr, " \t\r\n"), k++)
+			{
+				if (k == 1) { seconds = float(atof(word)); }
+				else if (k > 1 && *word >= '0' && *word <= '9') { pictures = atoi(word); }
+				else if (!strcmp(word, "w")) { in.move.forward = 1; }
+				else if (!strcmp(word, "s")) { in.move.forward = -1; }
+				else if (!strcmp(word, "a")) { in.move.side = -1; }
+				else if (!strcmp(word, "d")) { in.move.side = 1; }
+				else if (!strcmp(word, "run")) { in.move.run = true; }
+				else if (!strcmp(word, "jump")) { in.move.jump = true; }
+				else if (!strcmp(word, "crouch")) { in.move.crouch = true; }
+				else if (!strcmp(word, "fire")) { in.hand.fire = true; }
+				else if (!strcmp(word, "other")) { in.hand.other = true; }
+				else if (!strcmp(word, "reload")) { in.hand.reload = true; }
+				else if (!strcmp(word, "use")) { in.use = true; }
+				else if (!strncmp(word, "weapon=", 7)) { in.hand.choose = atoi(word + 7); }
+				else if (!strncmp(word, "name=", 5)) { film = word + 5; }
+			}
+			act(seconds, in, cmd[0] == 'b', film, pictures);
+			status(cmd);
+		}
 		else if (!strcmp(cmd, "roam")) { roam(v[0], int(v[1])); }
 		else if (!strcmp(cmd, "doors")) { doors(); }
 		else if (!strcmp(cmd, "holes")) { holes(n > 0 && v[0] > 0 ? int(v[0]) : 45); }
 		else { fprintf(stderr, "what is: %s", line); return 2; }
 	}
 	fclose(script);
-	ol_inf_free();
-	ol_level_free();
+	if (s_wav) { fclose(s_wav); }
+	ol_game_free();
+	ol_items_free();
 	return 0;
 }

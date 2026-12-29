@@ -1,14 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
 // SPDX-License-Identifier: MIT
 #include "ol_game.h"
+#include "ol_enemy.h"
 #include "ol_files.h"
+#include "ol_hud.h"
 #include "ol_inf.h"
 #include "ol_level.h"
 #include "ol_port.h"
+#include "ol_sound.h"
+#include "ol_things.h"
 
 #include <algorithm>
 #include <math.h>
+#include <string.h>
 #include <string>
+#include <strings.h>
 
 const OlLevelName ol_levels[] = {
 	{ "HIDEOUT", "The hideout" }, { "TOWN", "The town" }, { "TRAIN", "The train" }, { "CANYON", "The canyon" },
@@ -20,12 +26,37 @@ const OlLevelName ol_levels[] = {
 const int ol_level_count = int(sizeof(ol_levels) / sizeof(*ol_levels)), ol_campaign_count = 9;
 
 static int s_drawn_sector;
+static bool s_alive, s_new = true, s_done;
+static float s_done_for;
+static std::string s_name;
+static OlMe s_me_then;                      // at the start of the level
+static std::vector<OlCarried> s_pockets_then;
+static int s_slot_then = 2;
+
+static void script_sound(const char* wav, int sector, bool loop, bool on)
+{
+	const OlSector& s = ol_level.s[sector];
+	const OlPoint at = { (s.min_x + s.max_x) / 2, s.floor.y + 4, (s.min_z + s.max_z) / 2 };
+	if (loop) { ol_sound_loop(wav, sector, at, on); }
+	else if (on) { ol_sound_at(wav, at); }
+}
+static void script_says(int number) { ol_say(number); }
+static void script_event(const char* what)
+{
+	ol_log("the script: %s", what);
+	if (!strncasecmp(what, "END_LEVEL", 9)) { s_done = true; }
+}
+
+void ol_game_new(void) { s_new = true; }
+OlGameState ol_game_state(void) { return s_done && s_done_for > 3 ? OL_DONE : ol_me.dead && ol_me.dead_for > 1.5f ? OL_DEAD : OL_PLAYS; }
 
 bool ol_game_level(const char* name, uint32_t difficulty)
 {
 	const uint64_t start = ol_time_us();
 	unsigned kb, ms;
 	ol_files_stats(&kb, &ms);
+	const std::string wanted = name;  // it may be the old level's own
+	name = wanted.c_str();
 	ol_game_free();
 	if (!ol_level_load(name, difficulty) || !ol_level.player) { ol_log("level %s: not loaded", name); return false; }
 	const uint64_t level = ol_time_us();
@@ -33,6 +64,24 @@ bool ol_game_level(const char* name, uint32_t difficulty)
 	const uint64_t script = ol_time_us();
 	ol_render_level();
 	ol_move_start();
+	s_alive = difficulty != OL_EVERYTHING;
+	s_done = false;
+	s_done_for = 0;
+	if (s_alive)
+	{
+		ol_inf_host = { ol_have_use, ol_take_use, script_says, script_event, script_sound, ol_move_blocked };
+		ol_hud_load();
+		if (s_new) { ol_new_game(); ol_weapon_new_game(); s_slot_then = 2; s_new = false; }
+		ol_me.dead = false;
+		ol_me.health = std::max(ol_me.health, 5.f);  // not certain what a new level gives
+		ol_me.message_left = ol_me.red = 0;
+		s_name = wanted;
+		s_me_then = ol_me;
+		s_pockets_then = ol_pockets;
+		if (ol_weapon_slot() > 0) { s_slot_then = ol_weapon_slot(); }
+		ol_weapon_start(s_slot_then);
+		ol_things_load();
+	}
 	const uint64_t end = ol_time_us();
 	ol_files_stats(&kb, &ms);
 	size_t walls = 0;
@@ -44,8 +93,17 @@ bool ol_game_level(const char* name, uint32_t difficulty)
 	return true;
 }
 
+bool ol_game_again(void)
+{
+	ol_me = s_me_then;
+	ol_pockets = s_pockets_then;
+	return ol_game_level(s_name.c_str(), ol_level.difficulty);
+}
+
 void ol_game_free(void)
 {
+	ol_things_free();
+	ol_sound_free(false);
 	ol_inf_free();
 	ol_level_free();
 }
@@ -69,7 +127,9 @@ void ol_game_tick(const OlControls& in, float seconds)
 	p.yaw = fmodf(p.yaw + in.turn + 720, 360);
 	ol_level.player->yaw = p.yaw;
 	p.pitch = in.centre ? 0 : std::clamp(p.pitch + in.look, -45.f, 45.f);
-	if (in.use) { ol_move_use(); }
+	const bool acts = !ol_me.dead || !s_alive;
+	if (in.use && acts && !(s_alive && ol_things_use())) { ol_move_use(); }
+	OlTrigger hand = in.hand;
 	// Short steps: a slow picture must not carry the player through a wall.
 	const int steps = std::clamp(int(ceilf(seconds * 30 - 0.01f)), 1, 8);
 	for (int i = 0; i < steps; i++)
@@ -77,7 +137,15 @@ void ol_game_tick(const OlControls& in, float seconds)
 		const float s = std::min(seconds / steps, 1 / 30.f);
 		ol_textures_tick(s);
 		ol_inf_tick(s);
-		ol_move_tick(in.move, s);
+		ol_move_tick(acts ? in.move : OlInput{ 0, 0, false, false, true }, s);  // the dead lie low
+		if (!s_alive) { continue; }
+		if (acts) { ol_weapon_tick(hand, s); }
+		hand.reload = false;  // a press counts once
+		hand.choose = hand.turn = 0;
+		ol_enemies_tick(s);
+		ol_things_tick(s);
+		s_done |= ol_enemy_count().boss_down;
+		if (s_done) { s_done_for += s; }
 	}
 }
 
@@ -90,11 +158,25 @@ OlCamera ol_game_camera(void)
 	return c;
 }
 
-const uint8_t* ol_game_palette(void) { return ol_render_palette(s_drawn_sector); }
+// Red after a hit, a little brighter when something was picked up.
+const uint8_t* ol_game_palette(void)
+{
+	const uint8_t* rgb = ol_render_palette(s_drawn_sector);
+	const int red = s_alive ? int(std::max(ol_me.red, ol_me.dead ? 0.5f : 0.f) * 160) : 0, gold = s_alive ? int(ol_me.gold_flash * 40) : 0;
+	if (red <= 0 && gold <= 0) { return rgb; }
+	static uint8_t mixed[768];
+	for (int i = 0; i < 768; i++)
+	{
+		const int to = i % 3 == 0 ? 255 : red ? 0 : i % 3 == 1 ? 220 : 120, k = red ? red : gold;
+		mixed[i] = uint8_t(rgb[i] + (to - rgb[i]) * k / 256);
+	}
+	return mixed;
+}
 
 void ol_game_draw(uint8_t* pixels)
 {
 	const OlCamera c = ol_game_camera();
 	s_drawn_sector = c.sector;
 	ol_render(pixels, c);
+	if (s_alive) { ol_hud_draw(pixels, c.sector); }
 }

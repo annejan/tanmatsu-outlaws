@@ -13,6 +13,8 @@
 enum OlSectorFlags : uint32_t {
 	SF_SKY = 0x1, SF_SKY_FLOOR = 0x2, SF_SKY_TOP = 0x4, SF_SKY_BOTTOM = 0x8, SF_NO_WALLS = 0x10,
 	SF_NO_SLIP = 0x20, SF_VEL_FLOOR_ONLY = 0x40, SF_WATER = 0x80, SF_DOOR = 0x100, SF_DOOR_REVERSE = 0x200,
+	SF_HURTS_LITTLE = 0x40000, SF_HURTS = 0x80000, SF_KILLS = 0x100000, SF_FLOOR_HURTS_LITTLE = 0x200000,
+	SF_FLOOR_HURTS = 0x400000, SF_FLOOR_KILLS = 0x800000, SF_SECRET = 0x2000000,
 	SF_SLOPED_FLOOR = 0x40000000u, SF_SLOPED_CEILING = 0x80000000u,
 };
 enum OlWallFlags : uint32_t {
@@ -66,7 +68,10 @@ struct OlItem {
 	std::string name, func, anim;
 	OlSprite* sprite = nullptr;
 	std::vector<std::pair<std::string, std::string>> data;
+	bool kept = false;             // stays when the level goes
 	float real(const char* key, float otherwise) const;
+	int num(const char* key, int otherwise = 0) const { return int(real(key, float(otherwise))); }
+	const char* str(const char* key) const;  // "": not there
 };
 struct OlObject {
 	OlItem* item = nullptr;
@@ -77,6 +82,8 @@ struct OlObject {
 	int chor = 0;
 	float time = 0;
 	bool hidden = false;
+	bool once = false;             // its animation runs once and holds the last picture
+	float radius = 0, height = 0;  // what stands in the way of a body; 0: nothing does
 	bool on_difficulty(uint32_t bit) const { const uint32_t d = flags2 & 0xf0000000u; return !d || !bit || (d & bit); }
 };
 struct OlShade { uint8_t r, g, b, percent; char kind; };
@@ -89,12 +96,18 @@ struct OlLevel {
 	std::vector<OlSector> s;
 	std::vector<OlObject*> objects;
 	OlObject* player = nullptr;
+	uint32_t difficulty = 0;
 };
 extern OlLevel ol_level;
 
 bool ol_level_load(const char* name, uint32_t difficulty);
 void ol_level_free(void);
-OlItem* ol_item(const char* name);
+OlItem* ol_item(const char* name);           // "gpistol" or "gpistol.itm"
+OlItem* ol_item_keep(const char* name);      // stays when the level goes
+bool ol_item_known(const char* name);        // is there such a file?
+void ol_items_free(void);                    // the kept ones too
+OlObject* ol_object_new(OlItem* item, int sector, float x, float y, float z, float yaw);
+void ol_object_delete(OlObject* o);
 void ol_planes_update(int sector);  // after a height, a slope or a vertex changed
 void ol_bounds_update(int sector);
 // The sector at a point: the highest floor at or below y. -1: outside.

@@ -65,6 +65,7 @@ static int s_cmap_is = -1;
 static uint8_t s_palettes[8][768];
 static uint8_t s_shade[8][16][256];  // a shade over a colour, for each palette
 static uint8_t (*s_shades)[256];
+static int cmap_of(const OlSector& s);
 static const uint8_t s_ramp[128] = { 31 };
 static OlCamera s_camera;
 static float s_sin, s_cos, s_sky_table[MAX_COLUMNS];
@@ -93,6 +94,8 @@ void ol_render_size(int width, int height, float pixel_aspect)
 	for (int x = 0; x < width; x++) { s_sky_table[x] = atanf((x - width / 2) * scale) / (2 * PI); }
 	s_arena.resize(size_t(width) * 2 * 400);
 }
+
+void ol_render_get_size(int* width, int* height) { *width = s_width; *height = s_height; }
 
 static int nearest(const uint8_t* palette, int r, int g, int b)
 {
@@ -155,6 +158,13 @@ void ol_render_level(void)
 		// The brightest is the first row of the picture and the last light level.
 		for (int l = 0; l < 32; l++) { for (int c = 0; c < 256; c++) { s_cmaps[i][l * 256 + c] = ok ? p.px[(31 - l) * 256 + c] : c; } }
 	}
+}
+
+const uint8_t* ol_render_light(int sector, int level) { return s_cmaps[cmap_of(ol_level.s[sector])] + std::clamp(level, 0, 31) * 256; }
+const uint8_t (*ol_render_shades(int sector))[256]
+{
+	const int p = ol_level.s[sector].palette;
+	return s_shade[p >= 0 && p < 8 ? p : 0];
 }
 
 const uint8_t* ol_render_palette(int sector)
@@ -600,7 +610,7 @@ static void sprites(const OlSector& s, const Window& win, const float* depth)
 		const float to_camera = atan2f(s_camera.x - o.x, s_camera.z - o.z) * (180 / PI);
 		const int dirs = sp.chors[o.chor].dirs;
 		const int dir = ((int(lroundf((o.yaw - to_camera) / 360 * dirs)) % dirs) + dirs) % dirs;
-		const int f = sp.frame(o.chor, dir, o.time);
+		const int f = sp.frame(o.chor, dir, o.time, o.once);
 		if (f < 0 || sp.frames[f].cell < 0) { continue; }
 		const OlFrame& frame = sp.frames[f];
 		const OlCell& cell = sp.cells[frame.cell];

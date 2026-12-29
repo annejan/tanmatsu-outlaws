@@ -130,9 +130,33 @@ float OlItem::real(const char* key, float otherwise) const
 	return otherwise;
 }
 
+const char* OlItem::str(const char* key) const
+{
+	for (const auto& d : data) { if (d.first == key) { return d.second.c_str(); } }
+	return "";
+}
+
+static std::string item_key(const char* name)
+{
+	std::string key = ol_upper(name);
+	const size_t dot = key.rfind(".ITM");
+	if (dot != std::string::npos) { key.resize(dot); }
+	return key;
+}
+
+bool ol_item_known(const char* name) { return ol_file_exists((item_key(name) + ".ITM").c_str()); }
+
+OlItem* ol_item_keep(const char* name)
+{
+	OlItem* i = ol_item(name);
+	i->kept = true;
+	if (i->sprite) { i->sprite->kept = true; }
+	return i;
+}
+
 OlItem* ol_item(const char* name)
 {
-	const std::string key = ol_upper(name);
+	const std::string key = item_key(name);
 	for (OlItem* i : s_items) { if (i->name == key) { return i; } }
 	OlItem* item = new OlItem;
 	item->name = key;
@@ -144,11 +168,47 @@ OlItem* ol_item(const char* name)
 		else if (text.is(0, "ANIM") && item->anim.empty()) { item->anim = ol_upper(text.str(1)); }
 		else if (text.count >= 3 && (text.is(0, "FLOAT") || text.is(0, "INT") || text.is(0, "STR")))
 		{
-			item->data.push_back({ ol_upper(text.str(1)), text.str(2) });
+			std::string value = text.str(2);
+			for (int i = 3; i < text.count; i++) { value += text.str(i); }  // a list with spaces after its commas
+			item->data.push_back({ ol_upper(text.str(1)), value });
 		}
 	}
 	if (item->anim.size() > 4 && !item->anim.compare(item->anim.size() - 4, 4, ".NWX")) { item->sprite = ol_sprite_load(item->anim.c_str()); }
+	// The few 3D models, a stick of dynamite and a knife, are plain pictures of our own.
+	else if (item->anim == "GDYNAM.3DO" || item->anim == "GKNIFE.3DO")
+	{
+		const bool stick = item->anim[1] == 'D';
+		const int W = 22, H = 6;
+		uint8_t px[W * H] = {};
+		for (int x = 0; x < W; x++)
+		{
+			for (int y = 0; y < H; y++)
+			{
+				if (stick) { px[y * W + x] = x < 19 ? (y == 0 || y == H - 1 || x == 0 || x == 18 ? 60 : y < 3 ? 217 : 214) : y == 3 ? 126 : 0; }
+				else if (y > 0 && y < 5) { px[y * W + x] = x < 8 ? (y == 1 ? 126 : 61) : x + y < 24 ? (y < 3 ? 30 : 26) : 0; }
+			}
+		}
+		item->sprite = ol_sprite_make(item->anim.c_str(), W, H, px);
+	}
 	return item;
+}
+
+OlObject* ol_object_new(OlItem* item, int sector, float x, float y, float z, float yaw)
+{
+	OlObject* o = new OlObject;
+	o->item = item;
+	o->x = x; o->y = y; o->z = z; o->yaw = yaw;
+	ol_object_move(o, sector);
+	ol_level.objects.push_back(o);
+	return o;
+}
+
+void ol_object_delete(OlObject* o)
+{
+	ol_object_move(o, -1);
+	auto& list = ol_level.objects;
+	list.erase(std::remove(list.begin(), list.end(), o), list.end());
+	delete o;
 }
 
 void ol_object_move(OlObject* o, int sector)
@@ -286,6 +346,7 @@ bool ol_level_load(const char* name, uint32_t difficulty)
 	ol_level_free();
 	const std::string key = ol_upper(name);
 	ol_level.name = key;
+	ol_level.difficulty = difficulty;
 	if (!load_sectors(key)) { return false; }
 	load_objects(key, difficulty);
 	return true;
@@ -294,9 +355,18 @@ bool ol_level_load(const char* name, uint32_t difficulty)
 void ol_level_free(void)
 {
 	for (OlObject* o : ol_level.objects) { delete o; }
-	for (OlItem* i : s_items) { delete i; }
-	s_items.clear();
-	ol_sprites_free();
+	size_t n = 0;
+	for (OlItem* i : s_items) { if (i->kept) { s_items[n++] = i; } else { delete i; } }
+	s_items.resize(n);
+	ol_sprites_free(false);
 	ol_textures_free();
 	ol_level = OlLevel();
+}
+
+void ol_items_free(void)
+{
+	ol_level_free();
+	for (OlItem* i : s_items) { delete i; }
+	s_items.clear();
+	ol_sprites_free(true);
 }

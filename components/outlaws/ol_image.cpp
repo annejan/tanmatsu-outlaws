@@ -204,7 +204,7 @@ OlSprite* ol_sprite_load(const char* name)
 	{
 		if (!(ok = at >= 0 && fits(at, 20))) { break; }
 		const OlCell c = { i32(d + at + 8), i32(d + at + 12), uint32_t(i32(d + at + 16)), uint32_t(at + 20), uint32_t(i32(d + at + 4)) };
-		ok = c.w >= 0 && c.h >= 0 && c.w <= 1024 && c.h <= 1024 && fits(c.data, c.size) && c.size >= 4u * ((c.flags & 2) ? c.h : c.w);
+		ok = c.w >= 0 && c.h >= 0 && c.w <= 2048 && c.h <= 1024 && fits(c.data, c.size) && c.size >= 4u * ((c.flags & 2) ? c.h : c.w);
 		s->cells.push_back(c);
 		at = c.data + c.size;
 	}
@@ -230,8 +230,19 @@ OlSprite* ol_sprite_load(const char* name)
 	for (int i = 0; ok && i < count; i++)
 	{
 		if (!(ok = at >= 0 && fits(at, 32))) { break; }
-		const OlChor c = { float(i32(d + at + 16)), i32(d + at + 24), i32(d + at + 28), uint32_t(at + 32) };
+		OlChor c = { float(i32(d + at + 16)), i32(d + at + 24), i32(d + at + 28), uint32_t(at + 32), 0, false, {} };
 		ok = c.dirs > 0 && c.frames > 0 && c.dirs <= 64 && c.frames <= 4096 && fits(c.grid, int64_t(c.dirs) * c.frames * 2);
+		// Numbers below zero are commands with two arguments.
+		for (int k = 0; ok && k < c.frames;)
+		{
+			int16_t v[3] = {};
+			memcpy(v, d + c.grid + k * 2, std::min(3, c.frames - k) * 2);
+			if (v[0] >= 0) { c.length++; k++; continue; }
+			if (c.frames - k < 3) { break; }
+			if (v[0] == CHOR_LOOP) { c.loops = true; }
+			else if (v[0] != CHOR_END) { c.steps.push_back({ c.length, v[0], v[2] }); }
+			k += 3;
+		}
 		s->chors.push_back(c);
 		at = c.grid + c.dirs * c.frames * 2;
 	}
@@ -242,23 +253,67 @@ OlSprite* ol_sprite_load(const char* name)
 		delete s;
 		return nullptr;
 	}
+	s->size = size;
 	s_sprite_bytes += size;
 	s_sprites.push_back(s);
 	return s;
 }
 
-void ol_sprites_free(void)
+OlSprite* ol_sprite_make(const char* name, int w, int h, const uint8_t* pixels)
 {
-	for (OlSprite* s : s_sprites) { free(s->data); delete s; }
-	s_sprites.clear();
-	s_sprite_bytes = 0;
+	const std::string key = ol_upper(name);
+	for (OlSprite* s : s_sprites) { if (s->name == key) { return s; } }
+	OlSprite* s = new OlSprite;
+	s->name = key;
+	// Columns as in a file: where each starts, then one run of plain pixels.
+	const int grid = w * (4 + 1 + h);
+	s->size = size_t(grid) + 2;
+	s->data = (uint8_t*)calloc(1, s->size);
+	if (!s->data || h > 128) { free(s->data); delete s; return nullptr; }
+	for (int x = 0; x < w; x++)
+	{
+		const int32_t at = w * 4 + x * (1 + h);
+		memcpy(s->data + x * 4, &at, 4);
+		s->data[at] = uint8_t((h - 1) << 1);
+		for (int y = 0; y < h; y++) { s->data[at + 1 + y] = pixels[y * w + x]; }
+	}
+	s->cells.push_back({ w, h, 0, 0, uint32_t(grid) });
+	s->frames.push_back({ 0, -w / 2, -h, 0 });
+	s->chors.push_back({ 1, 1, 1, uint32_t(grid), 1, true, {} });
+	s_sprite_bytes += s->size;
+	s_sprites.push_back(s);
+	return s;
 }
 
-int OlSprite::frame(int chor, int dir, float seconds) const
+void ol_sprites_free(bool all)
+{
+	size_t n = 0;
+	s_sprite_bytes = 0;
+	for (OlSprite* s : s_sprites)
+	{
+		if (s->kept && !all) { s_sprites[n++] = s; s_sprite_bytes += s->size; continue; }
+		free(s->data);
+		delete s;
+	}
+	s_sprites.resize(n);
+}
+
+bool ol_chor_step(const OlChor& c, float seconds, int& cursor, OlChorStep& out)
+{
+	const int n = int(c.steps.size());
+	if (!n || c.length <= 0) { return false; }
+	const int round = cursor / n;
+	if (round && !c.loops) { return false; }
+	out = c.steps[cursor % n];
+	if (int(seconds * std::max(1.f, c.fps)) < round * c.length + out.at) { return false; }
+	cursor++;
+	return true;
+}
+
+int OlSprite::frame(int chor, int dir, float seconds, bool hold) const
 {
 	if (chor < 0 || chor >= int(chors.size())) { return -1; }
 	const OlChor& c = chors[chor];
-	// Numbers below zero are commands with two arguments.
 	int list[64], n = 0;
 	for (int i = 0; i < c.frames && n < 64;)
 	{
@@ -268,33 +323,43 @@ int OlSprite::frame(int chor, int dir, float seconds) const
 		else { i += 3; }
 	}
 	if (!n) { return -1; }
-	const int f = list[int(seconds * std::max(1.f, c.fps)) % n];
+	const int at = int(seconds * std::max(1.f, c.fps));
+	const int f = list[hold && !c.loops ? std::min(at, n - 1) : at % n];
 	return f < int(frames.size()) ? f : -1;
+}
+
+// The n pixels of the line that starts at `offset` of a cell.
+template <typename Put> static void unpack(const uint8_t* d, uint32_t size, int offset, int n, Put put)
+{
+	const uint8_t* end = d + size;
+	const uint8_t* p = offset >= 0 && uint32_t(offset) < size ? d + offset : end;
+	for (int i = 0; i < n && p < end;)
+	{
+		const int ctl = *p++;
+		const int run = std::min(1 + (ctl >> 1), n - i);
+		if (ctl & 1) { const uint8_t v = p < end ? *p++ : 0; for (int k = 0; k < run; k++) { put(i + k, v); } }
+		else { for (int k = 0; k < run && p < end; k++) { put(i + k, *p++); } }
+		i += run;
+	}
+}
+
+void OlSprite::row(const OlCell& c, int y, uint8_t* out) const
+{
+	const uint8_t* d = data + c.data;
+	unpack(d, c.size, i32(d + y * 4), c.w, [&](int i, uint8_t v) { out[i] = v; });
 }
 
 void OlSprite::column(const OlCell& c, int x, uint8_t* out) const
 {
 	const uint8_t* d = data + c.data;
-	const uint8_t* end = d + c.size;
-	auto unpack = [&](int offset, int n, auto put) {
-		const uint8_t* p = offset >= 0 && uint32_t(offset) < c.size ? d + offset : end;
-		for (int i = 0; i < n && p < end;)
-		{
-			const int ctl = *p++;
-			const int run = std::min(1 + (ctl >> 1), n - i);
-			if (ctl & 1) { const uint8_t v = p < end ? *p++ : 0; for (int k = 0; k < run; k++) { put(i + k, v); } }
-			else { for (int k = 0; k < run && p < end; k++) { put(i + k, *p++); } }
-			i += run;
-		}
-	};
 	if (c.flags & 2)  // rows, the top one first: the slow way
 	{
 		for (int y = 0; y < c.h; y++)
 		{
-			unpack(i32(d + y * 4), x + 1, [&](int i, uint8_t v) { if (i == x) { out[c.h - 1 - y] = v; } });
+			unpack(d, c.size, i32(d + y * 4), x + 1, [&](int i, uint8_t v) { if (i == x) { out[c.h - 1 - y] = v; } });
 		}
 	}
-	else { unpack(i32(d + x * 4), c.h, [&](int i, uint8_t v) { out[i] = v; }); }
+	else { unpack(d, c.size, i32(d + x * 4), c.h, [&](int i, uint8_t v) { out[i] = v; }); }
 }
 size_t ol_images_bytes(void) { return s_image_bytes; }
 size_t ol_sprites_bytes(void) { return s_sprite_bytes; }

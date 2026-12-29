@@ -5,6 +5,7 @@
 #pragma once
 #include <stdint.h>
 
+struct OlObject;
 struct OlInput { float forward, side; bool run, jump, crouch; };  // forward and side: -1 to 1
 struct OlBody {
 	float x, y, z;               // y: the feet
@@ -16,6 +17,17 @@ struct OlBody {
 	bool on_ground, crouched;
 };
 extern OlBody ol_player;
+
+// Somebody else who walks: not over a FENCE, not into water, not down a drop.
+struct OlWalker {
+	float x, y, z, vy;
+	int sector;
+	float radius, height, step;
+	const OlObject* self;
+	bool on_ground;
+};
+float ol_walk(OlWalker& w, float dx, float dz, float max_drop);  // how much of the way it got, 0 to 1
+void ol_fall(OlWalker& w, float seconds);
 
 void ol_move_start(void);        // at the level's PLAYER object
 void ol_move_tick(const OlInput& in, float seconds);

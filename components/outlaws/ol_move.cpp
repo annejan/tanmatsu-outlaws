@@ -27,6 +27,10 @@ struct Touched { int sector; float x, z; };  // the nearest point of the opening
 Touched s_touched[MAX_TOUCHED];
 int s_touched_n;
 
+// Whose body the functions below are for.
+struct Who { float radius, step; const OlObject* self; bool fenced; } s_who;
+void for_player(void) { s_who = { ol_player.radius, STEP, ol_level.player, false }; }
+
 // What is really under and over a point: open water has no bottom at its surface.
 float floor_at(int sector, float x, float z)
 {
@@ -53,12 +57,12 @@ float ceiling_at(int sector, float x, float z)
 // Can the body go through this wall at this point? The sector behind it, or -1.
 int way(const OlWall& w, float x, float z, float feet, float height)
 {
-	if (w.flags & WF_NO_PASS) { return -1; }
+	if (w.flags & (WF_NO_PASS | WF_SHATTER | (s_who.fenced ? uint32_t(WF_FENCE) : 0u))) { return -1; }
 	for (int next : { w.adjoin, w.dadjoin })
 	{
 		if (next < 0) { continue; }
 		const float f = floor_at(next, x, z), c = ceiling_at(next, x, z);
-		if (f <= feet + STEP && c - std::max(f, feet) >= height - 0.01f) { return next; }
+		if (f <= feet + s_who.step && c - std::max(f, feet) >= height - 0.01f) { return next; }
 	}
 	return -1;
 }
@@ -70,10 +74,20 @@ float gather(float& x, float& z, float feet, float height, int sector, bool push
 	float deepest = 0;
 	s_touched[0] = { sector, x, z };
 	s_touched_n = 1;
-	const float r = ol_player.radius;
+	const float r = s_who.radius;
 	for (int i = 0; i < s_touched_n; i++)
 	{
 		const OlSector& s = ol_level.s[s_touched[i].sector];
+		// What stands in the sector: round it. Only the way towards it is shut,
+		// so nobody is ever stuck in it.
+		for (const OlObject* o : s.objects)
+		{
+			if (o->radius <= 0 || o->hidden || o == s_who.self || o->y > feet + height || o->y + o->height < feet + 1.5f) { continue; }
+			const float dx = x - o->x, dz = z - o->z, d = hypotf(dx, dz), room = r + o->radius;
+			if (d >= room || d < 1e-3f || !push) { continue; }
+			x = o->x + dx / d * room;
+			z = o->z + dz / d * room;
+		}
 		if (x < s.min_x - r || x > s.max_x + r || z < s.min_z - r || z > s.max_z + r) { continue; }
 		for (const OlWall& w : s.w)
 		{
@@ -116,7 +130,7 @@ void support(float x, float z, float feet, float* floor, float* ceiling)
 		const bool own = i == 0 || ol_level.s[t.sector].has(x, z);
 		const float px = own ? x : t.x, pz = own ? z : t.z;
 		const float f = floor_at(t.sector, px, pz), c = ceiling_at(t.sector, px, pz);
-		if (f <= feet + STEP + 0.01f || i == 0) { *floor = std::max(*floor, f); }
+		if (f <= feet + s_who.step + 0.01f || i == 0) { *floor = std::max(*floor, f); }
 		if (c > feet) { *ceiling = std::min(*ceiling, c); }
 	}
 }
@@ -131,9 +145,9 @@ int follow(float x, float z, float feet, int from)
 		const OlSector& s = ol_level.s[s_touched[i].sector];
 		if (!s.has(x, z)) { continue; }
 		const float f = s.floor.at(x, z);
-		if (f <= feet + STEP + 0.01f && f > best_floor) { best = s_touched[i].sector; best_floor = f; }
+		if (f <= feet + s_who.step + 0.01f && f > best_floor) { best = s_touched[i].sector; best_floor = f; }
 	}
-	if (best < 0) { best = ol_level.s[from].has(x, z) ? from : ol_sector_at(x, feet + STEP, z); }
+	if (best < 0) { best = ol_level.s[from].has(x, z) ? from : ol_sector_at(x, feet + s_who.step, z); }
 	return best < 0 ? from : best;
 }
 
@@ -194,6 +208,7 @@ void ol_move_start(void)
 
 bool ol_move_blocked(bool push)
 {
+	for_player();
 	float x = ol_player.x, z = ol_player.z, f, c;
 	if (push)
 	{
@@ -215,6 +230,7 @@ void ol_move_tick(const OlInput& in, float seconds)
 {
 	OlBody& p = ol_player;
 	OlObject* o = ol_level.player;
+	for_player();
 	// A lift or a wagon may have moved the player's object.
 	if (o) { p.x = o->x; p.y = o->y; p.z = o->z; p.yaw = o->yaw; }
 	const float old_x = p.x, old_z = p.z;
@@ -327,6 +343,45 @@ void ol_move_tick(const OlInput& in, float seconds)
 	ol_inf_crossed(old_x, old_z, p.x, p.z);
 	if (now != old_sector) { ol_inf_sector_event(old_sector, EV_LEAVE); ol_inf_sector_event(now, EV_ENTER); }
 	if (p.on_ground && !was_on) { ol_inf_sector_event(now, EV_LAND); }
+}
+
+float ol_walk(OlWalker& w, float dx, float dz, float max_drop)
+{
+	s_who = { w.radius, w.step, w.self, true };
+	const float way = hypotf(dx, dz), from_x = w.x, from_z = w.z;
+	const int steps = std::clamp(int(way / (w.radius * 0.5f)) + 1, 1, 16);
+	for (int i = 0; i < steps; i++)
+	{
+		float x = w.x + dx / steps, z = w.z + dz / steps, floor, ceiling;
+		for (int k = 0; k < 3 && gather(x, z, w.y, w.height, w.sector, true) > 0.001f; k++) { }
+		if (gather(x, z, w.y, w.height, w.sector, false) > w.radius * 0.5f) { break; }
+		support(x, z, w.y, &floor, &ceiling);
+		const int sector = follow(x, z, w.y, w.sector);
+		if (ceiling - floor < w.height - 0.1f || floor < w.y - max_drop) { break; }
+		if ((ol_level.s[sector].flags & SF_WATER) && !(ol_level.s[w.sector].flags & SF_WATER)) { break; }
+		w.x = x;
+		w.z = z;
+		w.sector = sector;
+		if (w.on_ground && floor > w.y) { w.y = floor; }
+	}
+	return way > 1e-4f ? hypotf(w.x - from_x, w.z - from_z) / way : 1;
+}
+
+void ol_fall(OlWalker& w, float seconds)
+{
+	s_who = { w.radius, w.step, w.self, true };
+	float x = w.x, z = w.z, floor, ceiling;
+	gather(x, z, w.y, w.height, w.sector, false);
+	support(w.x, w.z, w.y, &floor, &ceiling);
+	if (w.on_ground && w.vy <= 0 && w.y - floor <= 1) { w.y = floor; w.vy = 0; }
+	else
+	{
+		w.vy += ol_level.s[w.sector].gravity * seconds;
+		w.y += w.vy * seconds;
+		w.on_ground = w.y <= floor;
+		if (w.on_ground) { w.y = floor; w.vy = 0; }
+	}
+	w.sector = layer(w.sector, w.x, w.z, w.y + 0.1f);
 }
 
 bool ol_move_use(void)

@@ -9,6 +9,7 @@
 enum OlInfEvent : uint32_t {
 	EV_CROSS_FRONT = 1, EV_CROSS_BACK = 2, EV_ENTER = 4, EV_LEAVE = 8, EV_NUDGE_FRONT = 16, EV_NUDGE_BACK = 32,
 	EV_EXPLOSION = 64, EV_SHOOT = 256, EV_LAND = 512,
+	EV_OBJECT = 16384,  // from the animation of a thing in the sector
 };
 
 // What the script asks of the game. Any may be null.
