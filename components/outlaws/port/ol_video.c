@@ -140,9 +140,19 @@ static tpk_menu_config_t config = {
     .accent    = 0xD08030,
 };
 
+// The menu takes a break of 250 ms for a new menu. Before that it believes
+// that its pictures still hold the last page, and that a button of the pad
+// that is down was let go.
+#define MENU_BREAK_MS 260
+static int64_t closed_at = -MENU_BREAK_MS * 1000;
+
 bool ol_pages_open(void) {
     if (pages[0] != NULL) {
         return true;
+    }
+    const int64_t closed_ms = (esp_timer_get_time() - closed_at) / 1000;
+    if (closed_ms < MENU_BREAK_MS) {
+        vTaskDelay(pdMS_TO_TICKS(MENU_BREAK_MS - closed_ms));
     }
     pages[0] = tpk_display_alloc_buffer(TPK_MENU_W, TPK_MENU_H);
     pages[1] = tpk_display_alloc_buffer(TPK_MENU_W, TPK_MENU_H);
@@ -173,4 +183,5 @@ void ol_pages_close(void) {
         heap_caps_free(pages[i]);
         pages[i] = NULL;
     }
+    closed_at = esp_timer_get_time();
 }

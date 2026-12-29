@@ -28,3 +28,28 @@ if(SANITIZE)
     target_compile_options(outlaws PRIVATE -fsanitize=address,undefined -fno-sanitize=alignment,shift,vptr)
     target_link_options(outlaws PRIVATE -fsanitize=address,undefined)
 endif()
+
+# The badge's app and the port kit's menu on a made-up badge (badge/).
+# Needs managed_components/, which a build for the badge fetches.
+set(MANAGED ${CMAKE_CURRENT_LIST_DIR}/../../managed_components)
+set(KIT ${CMAKE_CURRENT_LIST_DIR}/../../port-kit/components)
+if(EXISTS ${MANAGED}/badgeteam__badge-bsp)
+    enable_language(C)
+    find_package(Threads REQUIRED)
+    set(PORT_C ${GAME}/port/ol_input.c ${GAME}/port/ol_sound_out.c ${GAME}/port/ol_video.c ${KIT}/tpk_menu/src/tpk_menu.c
+        ${KIT}/tpk_menu/src/tpk_menu_draw.c ${KIT}/tpk_menu/src/tpk_menu_font.c)
+    add_executable(badge_test badge/badge_test.cpp ${GAME}/port/ol_app.cpp ${PORT_C} ${OL_SOURCES} ${TFE_SOURCES})
+    target_include_directories(badge_test PRIVATE badge/stubs ${GAME}/shim ${GAME} ${GAME}/port ${TFE}
+        ${MANAGED}/badgeteam__badge-bsp ${MANAGED}/badgeteam__hid-host/include
+        ${KIT}/tpk_menu/include ${KIT}/tpk_menu/src ${KIT}/tpk_badge_hid/include ${KIT}/tpk_audio/include ${KIT}/tpk_display/include)
+    target_compile_definitions(badge_test PRIVATE NDEBUG OL_SD_MOUNT="." TPK_MENU_CHECK_DRAW)
+    target_compile_options(badge_test PRIVATE -g -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off -ffunction-sections -fdata-sections
+        $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17> $<$<COMPILE_LANGUAGE:CXX>:-include$<SEMICOLON>${GAME}/shim/int32_is_int.h>)
+    set_property(SOURCE badge/badge_test.cpp ${GAME}/port/ol_app.cpp ${PORT_C} APPEND PROPERTY COMPILE_OPTIONS -Wall -Wextra -Wno-missing-field-initializers)
+    target_link_options(badge_test PRIVATE -Wl,--gc-sections -Wl,--wrap=_Z12ol_game_tickRK10OlControlsf)
+    target_link_libraries(badge_test PRIVATE Threads::Threads)
+    if(SANITIZE)
+        target_compile_options(badge_test PRIVATE -fsanitize=address,undefined -fno-sanitize=alignment,shift,vptr)
+        target_link_options(badge_test PRIVATE -fsanitize=address,undefined)
+    endif()
+endif()

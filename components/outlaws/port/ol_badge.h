@@ -10,7 +10,9 @@
 extern "C" {
 #endif
 
+#ifndef OL_SD_MOUNT  // a test on the PC has its own
 #define OL_SD_MOUNT "/sd"
+#endif
 #define OL_FOLDER   "/outlaws"  // as the player sees it on the card
 #define OL_GAME_DIR OL_SD_MOUNT OL_FOLDER
 
@@ -61,6 +63,7 @@ void ol_sound_out_stats(uint32_t* total_us, uint32_t* longest_us);  // since the
 void ol_volume_set(int percent);
 void ol_volume_step(int step);  // a volume key: 1 or -1
 int  ol_volume(void);
+const char* ol_volume_text(void);  // always the same place: a page that shows it follows the volume keys
 bool ol_volume_changed(void);   // by a key, since the last question
 
 #ifdef __cplusplus

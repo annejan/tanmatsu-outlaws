@@ -37,7 +37,6 @@ static const struct {
     {BSP_INPUT_SCANCODE_D, OL_KEY_STEP_RIGHT},
     {BSP_INPUT_SCANCODE_LEFTSHIFT, OL_KEY_RUN},
     {BSP_INPUT_SCANCODE_RIGHTSHIFT, OL_KEY_RUN},
-    {BSP_INPUT_SCANCODE_SPACE, OL_KEY_JUMP},
     {BSP_INPUT_SCANCODE_C, OL_KEY_CROUCH},
     {BSP_INPUT_SCANCODE_E, OL_KEY_USE},
     {BSP_INPUT_SCANCODE_ENTER, OL_KEY_USE},
@@ -97,7 +96,8 @@ static void on_event(const bsp_input_event_t* event) {
             }
         }
     } else if (event->type == INPUT_EVENT_TYPE_NAVIGATION) {
-        // The three space bars.
+        // The three space bars have one scancode together: only here they differ.
+        // A USB keyboard sends the middle one.
         switch (event->args_navigation.key) {
             case BSP_INPUT_NAVIGATION_KEY_SPACE_L: set(COUNT(keys), OL_KEY_FIRE, event->args_navigation.state); break;
             case BSP_INPUT_NAVIGATION_KEY_SPACE_M: set(COUNT(keys) + 1, OL_KEY_JUMP, event->args_navigation.state); break;

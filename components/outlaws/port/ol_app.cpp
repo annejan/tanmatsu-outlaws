@@ -98,6 +98,8 @@ uint8_t brightest(const uint8_t* rgb)
 }
 
 bool s_pad_was[OL_KEY_COUNT];
+bool s_pad_old[OL_KEY_COUNT];  // down since before the game went on: nothing until it is let go
+bool s_pad_anew = true;        // the menu was open
 
 // True: the player wants the menu.
 bool controls(OlControls& out, float seconds)
@@ -110,10 +112,13 @@ bool controls(OlControls& out, float seconds)
 	bool down[OL_KEY_COUNT], hit[OL_KEY_COUNT];
 	for (int i = 0; i < OL_KEY_COUNT; i++)
 	{
+		s_pad_old[i] = pad.keys[i] && (s_pad_anew || s_pad_old[i]);
+		if (s_pad_old[i]) { pad.keys[i] = 0; }
 		down[i] = ol_key_down(i) || pad.keys[i];
 		hit[i] = ol_key_hit(i) || (pad.keys[i] && !s_pad_was[i]);
 		s_pad_was[i] = pad.keys[i];
 	}
+	s_pad_anew = false;
 	auto both = [&](int more, int less) { return float(down[more]) - float(down[less]); };
 	out = {};
 	out.move.forward = fmaxf(-1, fminf(1, both(OL_KEY_FORWARD, OL_KEY_BACK) + pad.ly));
@@ -174,11 +179,9 @@ void settings_save(void)
 enum { ROW_VOLUME, ROW_PICTURE, ROW_SPEED, ROW_HARD };
 void option_row(tpk_row_t& row, int which)
 {
-	static char volume[8];
-	snprintf(volume, sizeof volume, "%d", ol_volume());
 	switch (which)
 	{
-	case ROW_VOLUME: row = { "Sound", volume, true, ol_volume() == 0, "The volume keys do the same" }; break;
+	case ROW_VOLUME: row = { "Sound", ol_volume_text(), true, ol_volume() == 0, "The volume keys do the same" }; break;
 	case ROW_PICTURE: row = { "Picture", s_sizes[s_size].name, true, false, "How many pixels are drawn: fewer is faster" }; break;
 	case ROW_SPEED: row = { "Pictures a second", s_show_speed ? "shown" : "off", true, !s_show_speed, nullptr }; break;
 	default: row = { "Difficulty", s_hard_names[s_hard], true, false, "For the next level that you start here" }; break;
@@ -200,6 +203,7 @@ void option_change(int which, int by)
 Next pause_menu(void)
 {
 	if (!ol_pages_open()) { return GO_ON; }
+	s_pad_anew = true;
 	int row = 0;
 	for (;;)
 	{
@@ -231,6 +235,7 @@ Next play(const OlLevelName& level, bool again)
 	}
 	set_size();
 	ol_pages_close();
+	s_pad_anew = true;
 	uint64_t last = ol_time_us(), second = last;
 	int pictures = 0, speed = 0;
 	bool fired = true;

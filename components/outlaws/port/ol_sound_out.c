@@ -4,7 +4,8 @@
 // The audio task (tpk_audio, second core) calls the game's mixer. It starts
 // with the first level that is played: a measuring run stays silent.
 
-#include "bsp/input.h"
+#include <stdio.h>
+
 #include "esp_timer.h"
 #include "ol_badge.h"
 #include "ol_sound.h"
@@ -12,6 +13,7 @@
 
 static bool              running;
 static int               volume = 80;
+static char              volume_text[8] = "80";
 static volatile bool     changed;
 static volatile uint32_t total_us, longest_us;
 
@@ -42,6 +44,7 @@ void ol_sound_out_stop(void) {
 
 void ol_volume_set(int percent) {
     volume = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+    snprintf(volume_text, sizeof(volume_text), "%d", volume);
     if (running) {
         tpk_audio_set_volume(volume);
     }
@@ -51,6 +54,9 @@ void ol_volume_step(int step) {
     changed = true;
 }
 int  ol_volume(void) { return volume; }
+
+const char* ol_volume_text(void) { return volume_text; }
+
 bool ol_volume_changed(void) {
     const bool was = changed;
     changed        = false;
