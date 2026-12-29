@@ -6,10 +6,10 @@ and follows the rules that [OutlawsVR](https://github.com/outlawshub-arch/Outlaw
 
 **This repository and the app hold nothing of the game. You need your own copy.**
 
-| Version 0.1.0 | |
+| Version 0.2.0 | |
 |---|---|
-| In it | the campaign of nine levels, seven extra levels, all weapons and items, enemies, sound, the CDs' music, savegames |
-| Not in it | the films between the levels, multiplayer, the training of the marshal, languages other than English |
+| In it | the campaign of nine levels with the films between them, seven extra levels, all weapons and items, enemies, sound, the CDs' music, the game's own menus, savegames |
+| Not in it | multiplayer, the training of the marshal, languages other than English |
 | Played by hand on the badge | the first level, with the keyboard, a mouse and a controller |
 | Tested by scripts only | all 16 levels on the PC; that the campaign can be played to its end was not tried |
 | Speed | in the first level 45 to 58 pictures a second at 400x240, measured on the badge while it was played |
@@ -17,16 +17,18 @@ and follows the rules that [OutlawsVR](https://github.com/outlawshub-arch/Outlaw
 ## The files on the SD card
 
 One script makes the folder for the card from your game's folder. It needs Python 3.8 or later, and
-[ffmpeg](https://ffmpeg.org/) for the music. It only reads the game's folder.
+[ffmpeg](https://ffmpeg.org/) for the music and the films. It only reads the game's folder.
 
     git clone https://github.com/annejan/tanmatsu-outlaws
     cd tanmatsu-outlaws
     python3 tools/mkcard.py "<the game's folder>" outlaws
 
-Then copy the new folder `outlaws` to the top of the SD card. It takes 125 MB:
+Then copy the new folder `outlaws` to the top of the SD card. It takes 128 MB, and 581 MB more
+with the films:
 
-    /outlaws/tanmatsu.lab                       68.7 MB: what the badge needs of the .lab files
+    /outlaws/tanmatsu.lab                       71.3 MB: what the badge needs of the .lab files
     /outlaws/music/trk02a.ogg ... trk09b.ogg    15 tracks; without them there is no music
+    /outlaws/films/op_cr.avi, op_cr.srt ...     12 films with their subtitles; without them the levels follow each other
 
 The game's folder, by edition:
 
@@ -52,6 +54,19 @@ You can also copy the game's own eleven `.lab` files to `/outlaws` (`outlaws`, `
 the first or `b` for the second disc: track 2 of the first disc is `trk02a.wav`. The game uses 02a to 08a and 02b to 09b.
 FLAC, WAV, Ogg, MP3 and M4A will do.
 
+### The films
+
+They come from the folder `movies` of the Remaster. ffmpeg makes files of them that the badge can play; on one core of a
+laptop that took two minutes. `--no-films` leaves them out. `--only-films` makes them later, into the same new folder.
+The game plays without them. It also passes over a film that is missing or that was copied only in part.
+
+Enter, A on the controller or a click skips a film. Films and subtitles can be switched off in the menu: Options, Other
+options. The films speak English, with English subtitles. An older edition has the films in another format, which the
+script cannot read.
+
+A card that was made for version 0.1.0 still plays, with the plain menus of that version. For the game's own menus run
+the script again and copy the new `tanmatsu.lab`.
+
 ## Keys
 
 | | Badge or USB keyboard | Controller (USB) |
@@ -74,13 +89,13 @@ FLAC, WAV, Ogg, MP3 and M4A will do.
 | Menu | Esc | Start |
 | Leave the game | Power button | In the menu |
 
-"Keys" in the menu shows the same list.
+"Controls" in the options shows the same list. Every menu works with the keys alone, a controller alone or a mouse alone.
 
 ## Savegames and settings
 
 The game writes to `/outlaws` on the card: `outlaws.cfg` with the settings, `save0.ols` to `save8.ols` with the
-savegames, up to about 0.5 MB each. It saves by itself in `save0.ols` at the start of a level and when you leave. "Go on" in the
-start menu takes the newest savegame.
+savegames, up to about 0.6 MB each, with a small picture. It saves by itself in `save0.ols` at the start of a level and when you leave. "Continue" in
+the start menu takes the newest savegame.
 
 A savegame belongs to the level as your edition has it. With files of another edition the app refuses it, and says so.
 Every savegame carries the number of its format. A later version of the app reads the format of 0.1.0, or shows "(of
@@ -111,8 +126,8 @@ at the top of `tools/host/host.cpp`.
     build/host/outlaws <folder with the .lab files> <script> <folder for the pictures>
 
 After a build for the badge, which fetches the badge's libraries, there is also `build/host/badge_test <folder>`: it drives
-the app's menus, keys and savegames by a scripted keyboard, then by a scripted controller. The folder holds a copy of the
-card's folder `outlaws`; the test writes and deletes savegames in it.
+the app's menus, keys, films and savegames by a scripted keyboard, then by a scripted controller. The folder holds a copy
+of the card's folder `outlaws`; the test writes and deletes savegames in it. The head of `badge_test.cpp` tells the rest.
 
 `NOTES.md` tells how the port works and what was measured, `SCOUT.md` what the game's files hold.
 

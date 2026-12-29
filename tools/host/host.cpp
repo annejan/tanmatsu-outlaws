@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "ol_bench.h"
@@ -416,7 +417,7 @@ static void movie(std::string path)
 		fwrite(block, 4, 512, raw);
 		frames += 512;
 		const float away = fabsf(float(frames) / 44100 - ol_film_seconds());
-		if (away > 0.05f) { ol_sleep_ms(10); } else { late = std::max(late, away); }  // the sound is over: by the clock
+		if (away > 0.05f) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); } else { late = std::max(late, away); }  // the sound is over: by the clock
 		size_t size;
 		const uint8_t* jpg = ol_film_picture(&size);
 		if (jpg && pictures++ % 100 == 0)

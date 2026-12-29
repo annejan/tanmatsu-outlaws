@@ -2,7 +2,7 @@
 
 ## Where it stands
 
-The whole game but its cutscenes, on the PC without a window (`tools/host`) and as the badge's app, which is tested on
+The whole campaign with its menus and films, on the PC without a window (`tools/host`) and as the badge's app, which is tested on
 the PC on a scripted badge (`tools/host/badge`). It was measured and played by hand on the badge: see "On the badge".
 
 ## Sources
@@ -136,6 +136,53 @@ itself. `badge_test` holds the number: a change of the format fails there.
 files would not do: an earlier `tools/pack.py` left out the comments of the level files. Saves of all 16 levels written
 with that archive load with a new one and with the game's own folder; a save made without `olpatch4.lab` is refused.
 
+**The picture of a saved game** (0.2.0: 282x214 in 8 bits with its colours, 61 KB) stands behind the state, with a mark and
+a checksum of its own. The number stays 2: 0.1.0 reads `size` bytes of state and does not look further, and a file without
+a picture shows its level's name in the menu's window. 16 saves that the code of v0.1.0 wrote load in `badge_test`.
+
+## The menus
+
+`ol_menu.cpp` draws them, `port/ol_menus.cpp` asks the player. The original was not seen running. From the files: the
+pictures, the fonts, the pointer, the words (`LOCAL.MSG`, under "main menu", "difficulty menu", "pause options menu"), the
+places of the boxes, the window and the sliders, and GOOD, BAD, UGLY as the difficulty. Guesses, by the form of the
+pictures and the words that fit them:
+
+| Picture | Used for |
+|---|---|
+| NMM: ornaments left, the train | main menu |
+| MD220C: a camp fire | difficulty |
+| MC220: a yellow desert | the menu in the game, options, questions |
+| LOADMENU, SAVEMENU: nine boxes and a black window | load, save |
+| VOLUMES: five sliders | volumes: master, movie, effects, taunts, music |
+| NC2: 14 small boxes | other options |
+| SMD216: two framed lists; a multiplayer page there, it seems | choosing a level, which the original does not have |
+| PARCH1: plain paper | controls, waiting, messages |
+
+The colours of the letters are ours too: the fonts have the shades 1 to 8 and no table for them. Dark red fitted the paper
+and could not be read; now they are light with a dark edge, and the chosen row is darkened. Boxes that this port has no
+use for are covered with paper from beside them.
+
+The wanted posters (plain, captured, escaped, killed), the badges DEPUTY, SHERIFF and MARSHALL and OLWON are not used. No
+text file names them. The five outlaws on the posters match the five missions of the Marshal Training, and the words
+"You're a Deputy now!" speak of ranks: they belong to that mode, not to the story or the difficulty.
+
+A card without these pictures, made by the tools of 0.1.0, gets the menus of 0.1.0 (`port/ol_plain_menus.cpp`).
+
+## The films
+
+Twelve in the Remaster, 640x480, 12 pictures a second, 1,365 s together. `tools/mkcard.py` makes Motion JPEG (4:2:0, `-q:v 5`,
+the usual Huffman tables) with IMA ADPCM, 22,050 Hz, stereo: 581 MB together, the longest (IN_SHB, 414 s) 191 MB.
+
+- Quality, on three samples of ten seconds, in KB a picture: dark 50, 34, 26, 20 at `-q:v` 3, 5, 7, 10; bright 37, 25, 19,
+  16; fast 39, 28, 22, 17. One picture of each at 5 against the original: 33 to 35 dB; 7 is 1 dB less. Seen three times
+  enlarged, 5 loses some fine hatching and has a little noise at hard lines.
+- Order: `OUTLAWS.RCS` lists film, level, film; `ol_story.cpp` reads it. OP_CR, the opening credits, is not in the list:
+  the app plays it first in a new main game. That is a guess. RAM, seven seconds, is not in the list either and not shown.
+- The level is loaded and saved before its film: who leaves during a film goes on behind it.
+- `ol_film.cpp` reads ahead (up to 24 pictures, 3 s of sound). The time of the film is the sound that was played.
+- Passed over at once: no folder, no file, a file shorter than its head says. A picture that cannot be decoded ends the film.
+- On the PC, IN_SHB gives 4,971 of 4,971 pictures, and the sound matches ffmpeg's decoder (correlation 0.999).
+
 ## The release build against the one that was played
 
 905cd5c was played by hand. Since then in the app: walls and things worked out once for a picture (196 pictures the same
@@ -154,11 +201,14 @@ shows the hideout for that many seconds and writes `startcheck-done.txt`.
 ## Missing
 
 - Breath and stamina. Outlaws that should appear only when most others are dead stand there from the start.
-- Cutscenes. The old archives only name them (`ram.san`, `op_cr.san`); the films are in the Remaster's `movies`, VP9 of
-  640x480 at 12 pictures a second with Vorbis sound, 12 files. The badge cannot decode that: they would be converted on
-  the owner's PC.
+- The Marshal Training with its posters and ranks, and the films of the older editions (`.san`).
 - INF: VELOCITY_X/Y/Z does nothing; the animated textures' sounds are not played.
-- 3DO models are not drawn; the dynamite and the knife have small pictures of our own, two models are missing.
+- 3DO models are not drawn; the dynamite and the knife have small pictures of our own. MINECAR and QUADCUBE are not missed:
+  no level, script or item names them, only the `.CHK` lists do, and `LOCAL.MSG` has a cheat "Runaway Minecar Toggle!".
+- The Remaster has 3D models for a table, the desk and the chair at the ranch and the ring of fire. We draw the original's
+  flat pictures of them. 0.1.0 drew nothing there: an object without an `.ITM` file is drawn with the picture of its name
+  (193 entries in the lists of all levels). The player walks through such things: the
+  original files give them no size. (`olremaster1.lab` does for four; the port does not read that archive.)
 - WHARF's purple water is right as far as the files tell: the level's own palette turns the blue entries of C1WATER to
   purple. OutlawsVR uses the same palettes. Not compared with the running original.
 
@@ -227,6 +277,20 @@ shows the hideout for that many seconds and writes `startcheck-done.txt`.
   Source: `components/outlaws/CMakeLists.txt`, f78d83b. Badge: no. Belongs: release.md, "Release build and debug build".
 - Before players' saves count: what does the automatic save do to a file that this version cannot read? It wrote over it.
   Now that file gets another name. Source: `ol_app.cpp`, `save_by_itself()`. Badge: no. Belongs: release.md, "An update".
+
+- An object that names no file of its own may still have a picture under its own name. Count, over all levels, the objects
+  that end up without a picture, and look at each name: 193 tables, chairs and statues were missing in a release that had
+  been played and tested. Source: `ol_level.cpp`, `ol_item()`. Badge: no. Belongs: SKILL.md, the first level.
+- The game's own menus are a small job when the pictures, fonts and words are in its files (some 1,000 lines here), and the
+  owner asked for them the day after the release: offer them with the first picture. Dark letters on brown paper that look
+  right on a monitor cannot be read on the panel. Source: `ol_menu.cpp`, `port/ol_menus.cpp`. Belongs: display.md.
+- Data behind the end of an old savegame's state, with a mark of its own, adds something without a new format number: the
+  old version reads the new files too. Source: `ol_save.cpp`. Badge: no. Belongs: release.md, "An update".
+- Films as an optional step: compare the size in the file's head with the file before you open it, so that a half-copied
+  film is passed over; load and save the level before its film, so that leaving in the film loses nothing. Source:
+  `ol_film.cpp`, `head()`, `ol_app.cpp`, `play_level()`. Badge: no. Belongs: display.md, "Films in a codec".
+- A mouse button that chose "start" is still down when the game begins, and fires: leave it out until it was let go, as
+  for the pad. A mouse-only test found it. Source: `ol_app.cpp`, `controls()`. Badge: no. Belongs: input.
 
 ## The release build on the badge, 2026-12-29
 
