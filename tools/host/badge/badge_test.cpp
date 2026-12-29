@@ -1476,6 +1476,24 @@ static void by_mouse(void)
 	CHECK(level_is("TOWNEX"));
 	CHECK(ol_level.difficulty == OL_UGLY);
 	CHECK(s_fires == 0);
+	open_menu();  // a key or the pad: no button of the mouse opens it in the game
+	CHECK(in_menu());
+	mouse_to(510, 216);  // SAVE GAME
+	button(1);
+	mouse_to(580, 94);  // place 1
+	shot("mouse-save");
+	button(1);
+	step(1200);  // "Saved" stands for 900 ms
+	CHECK(exists("save1.ols"));
+	if (!in_menu()) { open_menu(); }
+	mouse_to(510, 262);  // LOAD GAME
+	button(1);
+	mouse_to(580, 94);
+	shot("mouse-load");
+	button(1);
+	step(1500);
+	CHECK(!in_menu() && level_is("TOWNEX"));
+	CHECK(s_fires == 0);
 	power();
 	ended();
 	clean();

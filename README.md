@@ -98,7 +98,8 @@ Copy `tanmatsu.lab` (71.3 MB) from it over the one in `/outlaws` on the card, an
 | Menu | Esc | Start |
 | Leave the game | Power button | In the menu |
 
-"Controls" in the options shows the same list. Every menu works with the keys alone, a controller alone or a mouse alone.
+"Controls" in the options shows the same list. The menus work with the keys alone, a
+controller alone or a mouse alone; in the game Esc or Start opens the menu.
 
 ## Savegames and settings
 
