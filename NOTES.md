@@ -53,19 +53,36 @@ The last two are read in `ref/`, which git ignores.
 - The address and undefined-behaviour sanitizers find nothing in `roam` and `doors` of HIDEOUT, TOWN, MILL, WHARF, MINER,
   CIVLWAR2 and TRAIN.
 
-Nothing was compared with the original game: the pictures were judged by eye, the rules by OutlawsVR's source.
+Nothing was compared with the running original: the pictures were judged by eye, the rules by OutlawsVR's source.
+
+## The game part (PC only so far)
+
+Health, pockets, pickups, nine weapons, outlaws with their states, sounds, the bar, restart, next level. The address and
+undefined-behaviour sanitizers find nothing in 16 levels at "good" and "ugly", 150 s each with a test player that cannot
+die (`bot`). That test player gets stuck often: in several levels it met few outlaws, in RANCH none. Not tried by hand,
+not run on a badge.
+
+Two archives beside each other (`tanmatsu.lab` of the first upload and `tanmatsu2.lab` from `pack.py --without=`) give
+the same results and the same sound, bit for bit, as the original archives over all 16 levels.
+
+Rules that are guesses, not taken from the game or from OutlawsVR:
+
+- Which things block the player: radius over 0 and height over 1.5.
+- An empty gun reloads when the trigger is pulled (the original only clicks); the time to change weapons.
+- Dynamite: first trigger throws it lit, second unlit; how the stick bounces. The knife hits at once, no flight is drawn.
+- Tools only need to be carried. Health is at least 5 at the start of a new level. A level ends 3 s after its boss dies.
+- How sound falls off with distance; how often a ricochet is heard. The place of the cards above the bar.
+- Outlaws that stand feel for the floor every eighth tick, unless it moves.
 
 ## Missing
 
-Enemies, weapons, pickups, HUD, sound, music, menus, saves, the level flow. In what is there:
-
-- INF: VELOCITY_X/Y/Z and EXPLODE do nothing; messages to objects (`!#id`) are not sent; the animated textures' sounds
-  are not played.
-- Objects do not stop the player; sprites on moving platforms move, other objects do not fall.
-- 3DO models are not drawn.
-- WHARF's water is purple under its red light; not compared.
-- The numbers of the walk, the water and the crouch are the files' and OutlawsVR's; the feel was not tried by hand. There is
-  no window and no keyboard yet.
+- Use of items (doctor's bag, elixir, badge), lantern, scope view, breath, stamina; the ITEM card stays empty.
+- Music, cutscenes, savegames. Outlaws that should appear only when most others are dead stand there from the start.
+- INF: VELOCITY_X/Y/Z does nothing; the animated textures' sounds are not played.
+- 3DO models are not drawn; the dynamite and the knife have small pictures of our own, two models are missing.
+- WHARF's purple water is right as far as the files tell: the level's own palette turns the blue entries of C1WATER to
+  purple. OutlawsVR uses the same palettes. Not compared with the running original.
+- The feel of walking and shooting was not tried by hand.
 
 ## Lessons for the skill
 
@@ -86,3 +103,20 @@ Enemies, weapons, pickups, HUD, sound, music, menus, saves, the level flow. In w
 - A project for another engine (OutlawsVR, Unreal, MIT) is worth reading for its rules when no source port exists: file
   formats, script semantics and body numbers were usable at once, its engine code not at all. Source: `SCOUT.md`,
   `components/outlaws/ol_inf.cpp`. Badge: no. Belongs: choosing.md.
+- One script for the measuring run on the PC and on the badge, with the same views, walk and test player: bad lines and
+  missing files show before the badge is used. Source: `components/outlaws/ol_bench.cpp`, `tools/bench/`. Badge: not yet.
+  Belongs: testing.md.
+- Check a pack by playing: the same scripted play from the pack and from the originals must give equal text and equal
+  sound. It is quick and covers every level. Source: `tools/pack.py`, `tools/host/host.cpp`. Badge: no. Belongs:
+  storage-memory.md.
+- Do not leave out an archive by its name: the outlaws' shouts are in the "taunt" archive, which looks like multiplayer
+  only. Follow the names in the item files. Source: `tools/pack.py`. Badge: no. Belongs: storage-memory.md.
+- A later version can add its files as a second small archive that is read first; 6.5 MB over badgelink in place of 69.
+  Source: `tools/pack.py --without`, `ol_files.cpp`. Badge: not yet. Belongs: storage-memory.md.
+- A test player with the sanitizers found objects outside the map (sector -1) that no picture showed. Source:
+  `ol_test_player()`. Badge: no. Belongs: diagnostics.md.
+- Profile the game part before the badge: unpacking the bar's row-coded pictures took 24 % of all instructions and the
+  floor search of standing outlaws 8 %. Keeping the pictures at screen size and resting cut the game part from 0.18-0.21
+  to 0.05 ms on the PC. Source: `ol_hud.cpp`, `ol_enemy.cpp`. Badge: not yet. Belongs: performance.md.
+- Copy a test binary aside before the next build when it is still to be run: the first measuring build was overwritten.
+  Source: this project, 2026-12-29. Badge: no. Belongs: testing.md.
