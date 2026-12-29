@@ -12,11 +12,13 @@
 #include <string>
 
 #include "ol_badge.h"
+#include "ol_enemy.h"
 #include "ol_bench.h"
 #include "ol_files.h"
 #include "ol_game.h"
 #include "ol_inf.h"
 #include "ol_port.h"
+#include "ol_sound.h"
 
 namespace {
 
@@ -128,22 +130,71 @@ bool controls(OlControls& out, float seconds)
 	out.look = (both(OL_KEY_LOOK_UP, OL_KEY_LOOK_DOWN) * 60 + pad.ry * fabsf(pad.ry) * 100) * seconds - dy * 0.1f;
 	out.centre = hit[OL_KEY_CENTRE];
 	out.use = hit[OL_KEY_USE];
+	out.hand.fire = down[OL_KEY_FIRE] || hit[OL_KEY_FIRE] || (buttons & 1);
+	out.hand.other = down[OL_KEY_FIRE2] || hit[OL_KEY_FIRE2] || (buttons & 2);
+	out.hand.reload = hit[OL_KEY_RELOAD];
+	out.hand.turn = int(hit[OL_KEY_NEXT]) - int(hit[OL_KEY_BEFORE]);
+	for (int i = 0; i < 9; i++) { if (hit[OL_KEY_WEAPON_1 + i]) { out.hand.choose = i + 1; } }
 	return hit[OL_KEY_MENU];
 }
 
-enum Next { GO_ON, LEVELS, LEAVE };
+enum Next { GO_ON, LEVELS, AGAIN, NEXT_LEVEL, LEAVE };
 
-bool option_row(tpk_row_t& row, int which)
+// ---- What the player sets, kept in outlaws.cfg ---------------------------------
+
+const char* const s_hard_names[] = { "good", "bad", "ugly" };  // the game's own words
+const uint32_t s_hard_bits[] = { OL_GOOD, OL_BAD, OL_UGLY };
+int s_hard = 1, s_last_level;
+
+void settings_load(void)
 {
-	if (which == 0) { row = { "Picture", s_sizes[s_size].name, true, false, "How many pixels are drawn: fewer is faster" }; }
-	else { row = { "Pictures a second", s_show_speed ? "shown" : "off", true, !s_show_speed, nullptr }; }
-	return true;
+	FILE* file = fopen(OL_GAME_DIR "/outlaws.cfg", "r");
+	if (!file) { return; }
+	char line[80], name[32];
+	int value;
+	while (fgets(line, sizeof line, file))
+	{
+		if (sscanf(line, "%31s %d", name, &value) != 2) { continue; }
+		if (!strcmp(name, "volume")) { ol_volume_set(value); }
+		else if (!strcmp(name, "picture") && value >= 0 && value < int(sizeof(s_sizes) / sizeof(*s_sizes))) { s_size = value; }
+		else if (!strcmp(name, "speed")) { s_show_speed = value != 0; }
+		else if (!strcmp(name, "difficulty") && value >= 0 && value < 3) { s_hard = value; }
+		else if (!strcmp(name, "level") && value >= 0 && value < ol_level_count) { s_last_level = value; }
+	}
+	fclose(file);
+}
+void settings_save(void)
+{
+	FILE* file = fopen(OL_GAME_DIR "/outlaws.cfg", "w");
+	if (!file) { return; }
+	fprintf(file, "volume %d\npicture %d\nspeed %d\ndifficulty %d\nlevel %d\n", ol_volume(), s_size, int(s_show_speed), s_hard, s_last_level);
+	fclose(file);
+}
+
+enum { ROW_VOLUME, ROW_PICTURE, ROW_SPEED, ROW_HARD };
+void option_row(tpk_row_t& row, int which)
+{
+	static char volume[8];
+	snprintf(volume, sizeof volume, "%d", ol_volume());
+	switch (which)
+	{
+	case ROW_VOLUME: row = { "Sound", volume, true, ol_volume() == 0, "The volume keys do the same" }; break;
+	case ROW_PICTURE: row = { "Picture", s_sizes[s_size].name, true, false, "How many pixels are drawn: fewer is faster" }; break;
+	case ROW_SPEED: row = { "Pictures a second", s_show_speed ? "shown" : "off", true, !s_show_speed, nullptr }; break;
+	default: row = { "Difficulty", s_hard_names[s_hard], true, false, "For the next level that you start here" }; break;
+	}
 }
 void option_change(int which, int by)
 {
 	const int n = int(sizeof(s_sizes) / sizeof(*s_sizes));
-	if (which == 0) { s_size = (s_size + by + n) % n; }
-	else { s_show_speed = !s_show_speed; }
+	switch (which)
+	{
+	case ROW_VOLUME: ol_volume_step(by); break;
+	case ROW_PICTURE: s_size = (s_size + by + n) % n; break;
+	case ROW_SPEED: s_show_speed = !s_show_speed; break;
+	default: s_hard = (s_hard + by + 3) % 3; break;
+	}
+	settings_save();
 }
 
 Next pause_menu(void)
@@ -152,25 +203,28 @@ Next pause_menu(void)
 	int row = 0;
 	for (;;)
 	{
-		tpk_row_t rows[6] = { { "Go on", nullptr, false, false, nullptr }, {}, {}, { "Another level", nullptr, false, false, nullptr },
-			                  { "Keys", nullptr, false, false, nullptr }, { "Leave the game", nullptr, false, false, nullptr } };
-		option_row(rows[1], 0);
-		option_row(rows[2], 1);
-		const tpk_did_t did = tpk_menu_list("Outlaws", rows, 6, &row);
+		tpk_row_t rows[8] = { { "Go on", nullptr, false, false, nullptr }, {}, {}, {}, { "Start this level again", nullptr, false, false, nullptr },
+			                  { "Another level", nullptr, false, false, nullptr }, { "Keys", nullptr, false, false, nullptr },
+			                  { "Leave the game", nullptr, false, false, nullptr } };
+		for (int i = 0; i < 3; i++) { option_row(rows[1 + i], i); }
+		const tpk_did_t did = tpk_menu_list("Outlaws", rows, 8, &row);
 		if (did == TPK_BACK || did == TPK_CLOSE) { return GO_ON; }
-		if (row == 1 || row == 2) { option_change(row - 1, did == TPK_LEFT ? -1 : 1); continue; }
+		if (row >= 1 && row <= 3) { option_change(row - 1, did == TPK_LEFT ? -1 : 1); continue; }
 		if (did != TPK_CHOOSE) { continue; }
 		if (row == 0) { return GO_ON; }
-		if (row == 3) { return LEVELS; }
-		if (row == 4) { if (tpk_menu_keys() == TPK_CLOSE) { return GO_ON; } continue; }
+		if (row == 4) { return AGAIN; }
+		if (row == 5) { return LEVELS; }
+		if (row == 6) { if (tpk_menu_keys() == TPK_CLOSE) { return GO_ON; } continue; }
 		return LEAVE;
 	}
 }
 
-Next play(const OlLevelName& level)
+// again: with what was in the pockets when this level began.
+Next play(const OlLevelName& level, bool again)
 {
 	loading(level.title);
-	if (!ol_game_level(level.file, 0))
+	ol_sound_open(ol_sound_out_start());
+	if (!(again ? ol_game_again() : ol_game_level(level.file, s_hard_bits[s_hard])))
 	{
 		message("This level is not on the card", "Copy the game's files again: README.md tells which.");
 		return LEVELS;
@@ -179,6 +233,7 @@ Next play(const OlLevelName& level)
 	ol_pages_close();
 	uint64_t last = ol_time_us(), second = last;
 	int pictures = 0, speed = 0;
+	bool fired = true;
 	// Ten seconds of play are a line in the log.
 	uint64_t line = last;
 	ol_bench_begin(level.file);
@@ -192,6 +247,7 @@ Next play(const OlLevelName& level)
 		{
 			const Next next = pause_menu();
 			if (next != GO_ON) { return next; }
+			if (ol_volume_changed()) { settings_save(); }
 			set_size();
 			ol_pages_close();
 			line = last = ol_time_us();
@@ -200,10 +256,27 @@ Next play(const OlLevelName& level)
 		}
 		const uint32_t from = ol_clock();
 		ol_game_tick(in, seconds);
+		const OlGameState state = ol_game_state();
+		if (state != OL_PLAYS)
+		{
+			ol_game_note(state == OL_DEAD ? "Fire: start this level again" : "Fire: on to the next level");
+			if (in.hand.fire && !fired) { return state == OL_DEAD ? AGAIN : NEXT_LEVEL; }
+		}
+		fired = in.hand.fire;
 		const uint32_t game = ol_clock() - from;
 		ol_game_draw(ol_frame);
 		ol_bench_add(game, ol_game_camera());
-		if (now - line > 10000000) { ol_bench_end(); ol_bench_begin(level.file); line = now; }
+		if (now - line > 10000000)
+		{
+			ol_bench_end();
+			uint32_t total, longest;
+			ol_sound_out_stats(&total, &longest);
+			const OlEnemyCount c = ol_enemy_count();
+			ol_log("  sound: %u us of 10 s, one block %u at most; %u KB of effects; outlaws %d of %d, awake %d", unsigned(total), unsigned(longest), ol_sound_bytes() >> 10, c.alive,
+			       c.all, c.awake);
+			ol_bench_begin(level.file);
+			line = now;
+		}
 		pictures++;
 		if (now - second >= 1000000)
 		{
@@ -227,7 +300,7 @@ int choose_level(int at)
 {
 	if (!ol_pages_open()) { return -1; }
 	int row = at;
-	static tpk_row_t rows[32];
+	static tpk_row_t rows[40];
 	for (;;)
 	{
 		int n = 0;
@@ -237,17 +310,16 @@ int choose_level(int at)
 			rows[n] = { ol_levels[n].title, there ? (n < ol_campaign_count ? nullptr : "extra") : "not on the card", false, true, nullptr };
 		}
 		const int options = n;
-		option_row(rows[n++], 0);
-		option_row(rows[n++], 1);
+		for (int i = 0; i < 4; i++) { option_row(rows[n++], i); }
 		rows[n++] = { "Keys", nullptr, false, false, nullptr };
 		rows[n++] = { "Leave the game", nullptr, false, false, nullptr };
 		const tpk_did_t did = tpk_menu_list("Choose a level", rows, n, &row);
 		if (did == TPK_CLOSE || ol_leaving()) { return -1; }
-		if (row == options || row == options + 1) { if (did != TPK_BACK) { option_change(row - options, did == TPK_LEFT ? -1 : 1); } continue; }
+		if (row >= options && row < options + 4) { if (did != TPK_BACK) { option_change(row - options, did == TPK_LEFT ? -1 : 1); } continue; }
 		if (did == TPK_BACK) { row = n - 1; continue; }  // to "Leave the game"
 		if (did != TPK_CHOOSE) { continue; }
 		if (row < options) { return row; }
-		if (row == options + 2) { if (tpk_menu_keys() == TPK_CLOSE) { return -1; } continue; }
+		if (row == options + 4) { if (tpk_menu_keys() == TPK_CLOSE) { return -1; } continue; }
 		return -1;
 	}
 }
@@ -269,11 +341,20 @@ extern "C" void ol_app_run(bool card)
 	ol_inf_host = { nullptr, nullptr, nullptr, nullptr, nullptr, ol_move_blocked };
 	set_size();
 	if (measure()) { return; }
-	int level = 0;
-	while (!ol_leaving())
+	settings_load();
+	Next next = LEVELS;
+	while (!ol_leaving() && next != LEAVE)
 	{
-		level = choose_level(level);
-		if (level < 0) { return; }
-		if (play(ol_levels[level]) == LEAVE) { return; }
+		if (next == NEXT_LEVEL && s_last_level + 1 < ol_campaign_count) { s_last_level++; }
+		else if (next != AGAIN)
+		{
+			const int level = choose_level(s_last_level);
+			if (level < 0) { break; }
+			s_last_level = level;
+			ol_game_new();  // a level from the list begins with the first pockets
+		}
+		settings_save();
+		next = play(ol_levels[s_last_level], next == AGAIN);
 	}
+	if (ol_volume_changed()) { settings_save(); }
 }

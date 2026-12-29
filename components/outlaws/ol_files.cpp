@@ -15,8 +15,9 @@
 #include <strings.h>
 #include <vector>
 
-// The first archive that has a file wins.
-static const char* const s_order[] = { "tanmatsu", "olpatch4", "olpatch3", "olpatch2", "olpatch1", "olobj", "oltex",
+// The first archive that has a file wins. tanmatsu2 is what a newer version
+// needs more than the tanmatsu.lab that a player has (pack.py --without).
+static const char* const s_order[] = { "tanmatsu2", "tanmatsu", "olpatch4", "olpatch3", "olpatch2", "olpatch1", "olobj", "oltex",
 	                                   "olweap",   "olgeo",    "outlaws",  "olsfx",    "oltaunt" };
 
 struct Entry {

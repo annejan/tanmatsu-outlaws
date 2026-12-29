@@ -7,6 +7,7 @@
 #pragma once
 #include <stdint.h>
 
+#ifdef __cplusplus
 #include "ol_trace.h"
 
 void ol_sound_open(int rate);               // 0: no sound at all, and no file is read
@@ -18,7 +19,6 @@ void ol_sound_at(const char* wav, OlPoint where, float volume = 1);
 void ol_sound_loop(const char* wav, int owner, OlPoint where, bool on);
 void ol_sound_ear(OlPoint where, float yaw);  // every tick
 bool ol_sound_playing(const char* wav);
-#ifdef __cplusplus
 extern "C" {
 #endif
 void ol_sound_volume(int percent);

@@ -12,6 +12,8 @@
 //   go <seconds> <forward> <side> <turn a second> [run] [use]
 //   end                                  the results of the path
 //   shot <file>
+//   play <name> <good|bad|ugly>          with outlaws, weapons and the bar; silent
+//   hunt <seconds>                       a test player runs about and shoots
 #pragma once
 #include <stdint.h>
 
@@ -21,6 +23,10 @@
 // memory. `turn` is called after each picture; false stops the script.
 // For the walk: begin to count, count the picture drawn last (game: ol_clock()
 // units spent on the turn before it), write the results to the log.
+// Aims at the nearest outlaw in sight, else runs on, with the hand of a
+// middling player.
+struct OlControls;
+void ol_test_player(OlControls& in, float seconds);
 void ol_bench_begin(const char* name);
 void ol_bench_add(uint32_t game, const OlCamera& camera);
 void ol_bench_end(void);

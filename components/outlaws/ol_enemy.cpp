@@ -48,6 +48,8 @@ struct Enemy
 	OlPoint target = {};       // where the player was seen last
 	float goal_x = 0, goal_z = 0, last_yaw = 0;
 	bool sees = false, sees_legs = false, runs = false, dropped = false, drops_later = false, moving_shot = false;
+	float floor = 0;           // of its sector at the last tick
+	uint8_t rest = 0;          // ticks since it felt for the floor
 	int cursor = 0, bursts = 0, hits_taken = 0, shots = 0, hits = 0;
 };
 
@@ -226,6 +228,7 @@ void state(Enemy& e, State s)
 {
 	e.state = s;
 	e.stuck = 0;
+	e.moving_shot = false;
 	switch (s)
 	{
 	case FACE: e.wait = 1; show(e, e.kind->watch, false); break;
@@ -409,7 +412,15 @@ void tick(Enemy& e, float seconds)
 {
 	const Kind& k = *e.kind;
 	OlObject& o = *e.o;
-	ol_fall(e.body, seconds);
+	// To feel for the floor costs more than all else: one that stands does it
+	// eight times less often, unless its floor moves.
+	const float floor = ol_level.s[o.sector].floor.y;
+	if (e.state == GO || e.moving_shot || !e.body.on_ground || floor != e.floor || ++e.rest >= 8)
+	{
+		ol_fall(e.body, seconds);
+		e.floor = floor;
+		e.rest = 0;
+	}
 	if (e.state == DEAD)
 	{
 		if (e.drops_later && o.time >= seconds_of(e)) { e.drops_later = false; ol_drop(k.drop.c_str(), { o.x, o.y, o.z }, o.sector); }
@@ -522,6 +533,7 @@ void ol_enemies_load(void)
 		e.body = { o->x, o->y, o->z, 0, o->sector, k->radius, k->height, k->max_step, o, true };
 		o->radius = k->radius;
 		o->height = k->height;
+		e.rest = uint8_t(s_enemies.size() & 7);
 		s_enemies.push_back(e);
 		show(s_enemies.back(), k->watch, false);
 	}

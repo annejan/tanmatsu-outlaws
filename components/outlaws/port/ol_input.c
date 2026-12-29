@@ -43,9 +43,21 @@ static const struct {
     {BSP_INPUT_SCANCODE_ENTER, OL_KEY_USE},
     {BSP_INPUT_SCANCODE_LEFTCTRL, OL_KEY_FIRE},
     {BSP_INPUT_SCANCODE_LEFTALT, OL_KEY_FIRE2},
-    {BSP_INPUT_SCANCODE_R, OL_KEY_LOOK_UP},
+    {BSP_INPUT_SCANCODE_R, OL_KEY_RELOAD},
+    {BSP_INPUT_SCANCODE_Q, OL_KEY_NEXT},
+    {BSP_INPUT_SCANCODE_TAB, OL_KEY_NEXT},
+    {BSP_INPUT_SCANCODE_1, OL_KEY_WEAPON_1},
+    {BSP_INPUT_SCANCODE_2, OL_KEY_WEAPON_1 + 1},
+    {BSP_INPUT_SCANCODE_3, OL_KEY_WEAPON_1 + 2},
+    {BSP_INPUT_SCANCODE_4, OL_KEY_WEAPON_1 + 3},
+    {BSP_INPUT_SCANCODE_5, OL_KEY_WEAPON_1 + 4},
+    {BSP_INPUT_SCANCODE_6, OL_KEY_WEAPON_1 + 5},
+    {BSP_INPUT_SCANCODE_7, OL_KEY_WEAPON_1 + 6},
+    {BSP_INPUT_SCANCODE_8, OL_KEY_WEAPON_1 + 7},
+    {BSP_INPUT_SCANCODE_9, OL_KEY_WEAPON_1 + 8},
+    {BSP_INPUT_SCANCODE_T, OL_KEY_LOOK_UP},
     {BSP_INPUT_SCANCODE_ESCAPED_GREY_PGUP, OL_KEY_LOOK_UP},
-    {BSP_INPUT_SCANCODE_V, OL_KEY_LOOK_DOWN},
+    {BSP_INPUT_SCANCODE_G, OL_KEY_LOOK_DOWN},
     {BSP_INPUT_SCANCODE_ESCAPED_GREY_PGDN, OL_KEY_LOOK_DOWN},
     {BSP_INPUT_SCANCODE_ESCAPED_GREY_HOME, OL_KEY_CENTRE},
     {BSP_INPUT_SCANCODE_F, OL_KEY_CENTRE},
@@ -90,6 +102,12 @@ static void on_event(const bsp_input_event_t* event) {
             case BSP_INPUT_NAVIGATION_KEY_SPACE_L: set(COUNT(keys), OL_KEY_FIRE, event->args_navigation.state); break;
             case BSP_INPUT_NAVIGATION_KEY_SPACE_M: set(COUNT(keys) + 1, OL_KEY_JUMP, event->args_navigation.state); break;
             case BSP_INPUT_NAVIGATION_KEY_SPACE_R: set(COUNT(keys) + 2, OL_KEY_FIRE2, event->args_navigation.state); break;
+            case BSP_INPUT_NAVIGATION_KEY_VOLUME_UP:
+            case BSP_INPUT_NAVIGATION_KEY_VOLUME_DOWN:
+                if (event->args_navigation.state) {
+                    ol_volume_step(event->args_navigation.key == BSP_INPUT_NAVIGATION_KEY_VOLUME_UP ? 1 : -1);
+                }
+                break;
             default: break;
         }
     } else if (event->type == INPUT_EVENT_TYPE_ACTION && event->args_action.type == BSP_INPUT_ACTION_TYPE_POWER_BUTTON &&
@@ -243,6 +261,9 @@ void ol_pad(ol_pad_t* out) {
     out->keys[OL_KEY_FIRE]       = out->rt > 0.4f;
     out->keys[OL_KEY_FIRE2]      = out->lt > 0.4f;
     out->keys[OL_KEY_MENU]       = g->buttons.start;
+    out->keys[OL_KEY_RELOAD]     = g->buttons.y;
+    out->keys[OL_KEY_NEXT]       = g->buttons.r1;
+    out->keys[OL_KEY_BEFORE]     = g->buttons.select;
 }
 
 // ---- What the menu asks (tpk_menu_port.h) ------------------------------------

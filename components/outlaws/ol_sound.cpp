@@ -166,7 +166,7 @@ void ol_sound_free(bool all)
 {
 	for (Voice& v : s_voices) { int plays = PLAYS; v.state.compare_exchange_strong(plays, ENDS); }
 	// The mixer may be in the middle of one: it sees the end at its next call.
-	for (int i = 0; i < 100 && s_mixing; i++) { ol_sleep_ms(1); }
+	for (const uint64_t from = ol_time_us(); s_mixing && ol_time_us() - from < 100000;) { ol_sleep_ms(1); }
 	for (Voice& v : s_voices) { v.state = FREE; }
 	size_t n = 0;
 	for (Wave* w : s_waves)

@@ -176,51 +176,16 @@ static void outlaws(void)
 		       e.health, e.confidence, e.panic, e.shots, e.hits);
 	}
 }
-// Aims at the nearest outlaw in sight, with the hand of a middling player.
-static bool aim(OlControls& in, float seconds)
-{
-	OlEnemyInfo e, best = {};
-	float near = 90;
-	const OlPoint eye = ol_player_eye();
-	for (int i = 0; ol_enemy_info(i, &e); i++)
-	{
-		const float d = hypotf(e.x - eye.x, e.z - eye.z);
-		if (d >= near || !strcmp(e.state, "dead") || !ol_sees(eye, ol_player.sector, { e.x, e.y + 4, e.z })) { continue; }
-		near = d;
-		best = e;
-	}
-	if (!best.name) { return false; }
-	const float yaw = atan2f(best.x - eye.x, best.z - eye.z) * 57.29578f, pitch = atan2f(best.y + 4 - eye.y, near) * 57.29578f;
-	const float turn = remainderf(yaw - ol_player.yaw, 360), look = pitch - ol_player.pitch;
-	in.turn = std::clamp(turn, -240 * seconds, 240 * seconds);
-	in.look = std::clamp(look, -120 * seconds, 120 * seconds);
-	if (ol_weapon_loaded() == 0 && ol_weapon_reserve() == 0) { in.hand.choose = ol_have("ICART") > 0 ? 3 : 1; }
-	in.hand.fire = fabsf(turn) < 3 && fabsf(look) < 3;
-	return true;
-}
 // Turns with whatever is held down; `film`: so many pictures of it.
 static void act(float seconds, OlControls in, bool bot, const std::string& film, int pictures)
 {
 	const float tick = 1 / 30.f;
 	const int n = std::max(1, int(seconds / tick + 0.5f));
-	int still = 0;
 	for (int i = 0; i < n; i++)
 	{
 		OlControls now = in;
-		if (bot)
-		{
-			const float x = ol_player.x, z = ol_player.z;
-			if (!aim(now, tick))
-			{
-				now.move.forward = 1;
-				now.move.run = true;
-				if (ol_random_int(90) == 0) { now.turn = ol_random(-60, 60); }
-				if (still > 8) { now.turn = float(ol_random_int(200) + 40); now.use = true; still = 0; }
-			}
-			ol_game_tick(now, tick);
-			still = hypotf(ol_player.x - x, ol_player.z - z) < 0.1f && now.move.forward > 0 ? still + 1 : 0;
-		}
-		else { ol_game_tick(now, tick); }
+		if (bot) { ol_test_player(now, tick); }
+		ol_game_tick(now, tick);
 		in.use = in.hand.reload = false;
 		in.hand.choose = in.hand.turn = 0;
 		if (s_wav) { static int16_t sound[2 * 735]; ol_sound_mix(sound, 735); fwrite(sound, 4, 735, s_wav); }

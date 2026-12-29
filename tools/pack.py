@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Make tanmatsu.lab: the files of Outlaws that the badge needs, in one archive.
 
-    pack.py <game folder> <out.lab> [LEVEL ...] [--no-sounds]
+    pack.py <game folder> <out.lab> [LEVEL ...] [--no-sounds] [--without=<old.lab>]
 
 Without a level: all of the campaign and the single missions. A file goes in
 when a level names it, or a file that a level names does, and so on. The rest
@@ -11,6 +11,9 @@ of the list below goes in when no level is asked for: weapons, fonts, texts.
 Left out: other languages, the taunts of multiplayer (what the outlaws shout
 is in the same archive and goes in), its maps, the high resolution art, and the levels' second copy in binary form. Every file begins
 at a multiple of 512 bytes, so the card's controller reads it at once.
+
+With --without only the files whose names the old archive does not have: as
+tanmatsu2.lab beside it, a small copy in the place of a whole one.
 
 Standard library only. It writes nothing but <out.lab>.
 """
@@ -91,6 +94,9 @@ def main():
             for guess in GUESS.get(kind, ()):
                 add(f"{word}.{guess}")
 
+    for option in sys.argv[1:]:
+        if option.startswith("--without="):
+            want -= {n.upper() for n, *_ in lab.read_dir(option.split("=", 1)[1])}
     names = sorted(want)
     pool, entries = b"", []
     for name in names:

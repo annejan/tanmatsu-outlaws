@@ -29,6 +29,7 @@ bool ol_game_level(const char* name, uint32_t difficulty);
 bool ol_game_again(void);         // the same level with what was in the pockets at its start
 void ol_game_new(void);           // empties the pockets
 enum OlGameState { OL_PLAYS, OL_DEAD, OL_DONE };
+void ol_game_note(const char* text);  // a line over the picture, for now
 OlGameState ol_game_state(void);  // DEAD and DONE: after the last picture of it had its time
 void ol_game_free(void);
 // Put the player on the floor at or below y.

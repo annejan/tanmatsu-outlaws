@@ -48,6 +48,7 @@ static void script_event(const char* what)
 }
 
 void ol_game_new(void) { s_new = true; }
+void ol_game_note(const char* text) { ol_me.message = text; ol_me.message_left = 0.5f; }
 OlGameState ol_game_state(void) { return s_done && s_done_for > 3 ? OL_DONE : ol_me.dead && ol_me.dead_for > 1.5f ? OL_DEAD : OL_PLAYS; }
 
 bool ol_game_level(const char* name, uint32_t difficulty)

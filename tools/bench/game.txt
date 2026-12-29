@@ -1,0 +1,21 @@
+# The second measurement: the levels with their outlaws, a test player that
+# runs about and shoots, the bar and the weapon. No sound.
+size 400 240 1
+play HIDEOUT bad
+path hideout-hunt
+hunt 60
+end
+shot hunt1.raw
+play TOWN ugly
+path town-hunt
+hunt 60
+end
+shot hunt2.raw
+play CLIFF bad
+path cliff-hunt
+hunt 30
+end
+play MINER bad
+path miner-hunt
+hunt 30
+end

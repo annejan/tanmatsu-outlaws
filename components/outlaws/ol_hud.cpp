@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
 // SPDX-License-Identifier: MIT
 //
-// The game's own pictures, made for 640 by 480 and here at half that size:
-// INTERFAC.NWX is the bar, its frame starts at the middle of the bottom edge,
+// The game's own pictures, made for 640 by 480 and here at half that size.
+// INTERFLR.NWX is the bar of the game's small picture, 320 wide, its frame starts at the middle of the bottom edge,
 // and so do those of the weapons.
 #include "ol_hud.h"
 #include "ol_files.h"
@@ -17,6 +17,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 
 namespace {
 
@@ -37,43 +38,86 @@ OlSprite* load(const char* name)
 	return s;
 }
 
-// x and y: the place of the frame's anchor in the picture.
+// A cell at the size of the screen. To unpack one takes longer than to draw it.
+struct Scaled
+{
+	const OlSprite* sprite = nullptr;
+	int cell = -1, screen_w = 0, screen_h = 0, w = 0, h = 0;
+	unsigned used = 0;
+	std::vector<uint8_t> px;
+	std::vector<int16_t> from, to;  // of each row, what is not empty
+};
+Scaled s_scaled[24];
+float scale_x(const OlSprite* s) { return s_w / (s == s_bar ? 400.f : 800.f); }
+float scale_y(const OlSprite* s) { return s_h / (s == s_bar ? 240.f : 480.f); }
+unsigned s_use;
+
+const Scaled& scaled(const OlSprite* s, int cell)
+{
+	Scaled* oldest = &s_scaled[0];
+	for (Scaled& k : s_scaled)
+	{
+		if (k.sprite == s && k.cell == cell && k.screen_w == s_w && k.screen_h == s_h) { k.used = ++s_use; return k; }
+		if (k.used < oldest->used) { oldest = &k; }
+	}
+	Scaled& k = *oldest;
+	const OlCell& c = s->cells[cell];
+	const float sx = scale_x(s), sy = scale_y(s);
+	k.sprite = s;
+	k.cell = cell;
+	k.screen_w = s_w;
+	k.screen_h = s_h;
+	k.used = ++s_use;
+	k.w = std::max(1, int(c.w * sx + 0.5f));
+	k.h = std::max(1, int(c.h * sy + 0.5f));
+	k.px.assign(size_t(k.w) * k.h, 0);
+	k.from.assign(k.h, int16_t(k.w));
+	k.to.assign(k.h, 0);
+	static uint8_t line[2048];
+	if (c.flags & 2)
+	{
+		for (int j = 0; j < k.h; j++)
+		{
+			s->row(c, std::min(int((j + 0.5f) / sy), c.h - 1), line);
+			for (int i = 0; i < k.w; i++) { k.px[j * k.w + i] = line[std::min(int((i + 0.5f) / sx), c.w - 1)]; }
+		}
+	}
+	else
+	{
+		for (int i = 0; i < k.w; i++)
+		{
+			s->column(c, std::min(int((i + 0.5f) / sx), c.w - 1), line);
+			for (int j = 0; j < k.h; j++) { k.px[j * k.w + i] = line[c.h - 1 - std::min(int((j + 0.5f) / sy), c.h - 1)]; }
+		}
+	}
+	for (int j = 0; j < k.h; j++)
+	{
+		for (int i = 0; i < k.w; i++) { if (k.px[j * k.w + i]) { k.from[j] = std::min(k.from[j], int16_t(i)); k.to[j] = int16_t(i + 1); } }
+	}
+	return k;
+}
+
+// x and y: the place of the frame's anchor in the picture. (These pictures
+// are never mirrored: bit 0x100 of the frame's flags is not looked at.)
 void draw(uint8_t* out, const OlSprite* s, int frame, float x, float y, const uint8_t* light, const uint8_t (*shades)[256])
 {
 	if (!s || frame < 0 || frame >= int(s->frames.size()) || s->frames[frame].cell < 0) { return; }
 	const OlFrame& f = s->frames[frame];
-	const OlCell& c = s->cells[f.cell];
-	const float sx = s_w / 800.f, sy = s_h / 480.f;
-	const float left = x + f.x * sx, top = y + f.y * sy;
-	const int x0 = std::max(0, int(ceilf(left - 0.5f))), x1 = std::min(s_w, int(ceilf(left + c.w * sx - 0.5f)));
-	const int y0 = std::max(0, int(ceilf(top - 0.5f))), y1 = std::min(s_h, int(ceilf(top + c.h * sy - 0.5f)));
-	if (x0 >= x1 || y0 >= y1) { return; }
-	static uint8_t line[2048];
-	const bool rows = c.flags & 2, mirror = f.flags & 0x100;
-	auto put = [&](uint8_t* p, uint8_t v) {
-		if (v >= 16) { *p = light ? light[v] : v; }
-		else if (v) { *p = shades[v][*p]; }
-	};
-	if (rows)
+	const OlCell& cell = s->cells[f.cell];
+	if (!cell.w || !cell.h) { return; }
+	const Scaled& k = scaled(s, f.cell);
+	const int left = int(lroundf(x + f.x * scale_x(s))), top = int(lroundf(y + f.y * scale_y(s)));
+	for (int j = std::max(0, -top); j < k.h && top + j < s_h; j++)
 	{
-		const uint32_t step = uint32_t(65536 / sx), from = uint32_t(std::max(0.f, (x0 + 0.5f - left) / sx) * 65536);
-		for (int j = y0; j < y1; j++)
+		const int from = std::max(int(k.from[j]), -left), to = std::min(int(k.to[j]), s_w - left);
+		const uint8_t* p = &k.px[size_t(j) * k.w];
+		uint8_t* q = out + (top + j) * s_w + left;
+		for (int i = from; i < to; i++)
 		{
-			s->row(c, std::clamp(int((j + 0.5f - top) / sy), 0, c.h - 1), line);
-			uint32_t u = from;
-			for (int i = x0; i < x1; i++, u += step)
-			{
-				const int k = std::min(int(u >> 16), c.w - 1);
-				put(out + j * s_w + i, line[mirror ? c.w - 1 - k : k]);
-			}
+			const uint8_t v = p[i];
+			if (v >= 16) { q[i] = light ? light[v] : v; }
+			else if (v) { q[i] = shades[v][q[i]]; }
 		}
-		return;
-	}
-	for (int i = x0; i < x1; i++)
-	{
-		const int k = std::clamp(int((i + 0.5f - left) / sx), 0, c.w - 1);
-		s->column(c, mirror ? c.w - 1 - k : k, line);
-		for (int j = y0; j < y1; j++) { put(out + j * s_w + i, line[c.h - 1 - std::clamp(int((j + 0.5f - top) / sy), 0, c.h - 1)]); }
 	}
 }
 
@@ -108,7 +152,7 @@ const uint8_t* glyph(char ch, int* advance)
 void ol_hud_load(void)
 {
 	if (s_bar) { return; }
-	s_bar = load("INTERFAC.NWX");
+	s_bar = load("INTERFLR.NWX");
 	s_numbers = load("NUMBERS.NWX");
 	s_health = load("INTNERGY.NWX");
 	s_heart = load("INTHEART.NWX");

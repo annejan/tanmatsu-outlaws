@@ -14,14 +14,14 @@ endif()
 set(tfe_srcs ${TFE_SOURCES})
 list(TRANSFORM tfe_srcs PREPEND ${TFE}/)
 set(engine_srcs ${OL_SOURCES} port/ol_app.cpp)
-set(platform_srcs port/ol_input.c port/ol_tanmatsu.c port/ol_video.c)
+set(platform_srcs port/ol_input.c port/ol_sound_out.c port/ol_tanmatsu.c port/ol_video.c)
 
 idf_component_register(
     SRCS ${tfe_srcs} ${engine_srcs} ${platform_srcs}
     INCLUDE_DIRS port
     PRIV_INCLUDE_DIRS shim . ${TFE}
     REQUIRES tpk_menu
-    PRIV_REQUIRES esp_timer badge-bsp tpk_display tpk_sdlog tpk_crashlog tpk_badge_hid tpk_profiler
+    PRIV_REQUIRES esp_timer badge-bsp tpk_audio tpk_display tpk_sdlog tpk_crashlog tpk_badge_hid tpk_profiler
     LDFRAGMENTS linker.lf
 )
 if(CMAKE_BUILD_EARLY_EXPANSION)

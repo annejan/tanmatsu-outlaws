@@ -46,6 +46,7 @@ static void __attribute__((noreturn)) quit_to_launcher(void) {
     tpk_profiler_stop(OL_GAME_DIR "/outlaws-profile.bin");
 #endif
     // Nothing may run on that could hold the badge on a blank screen.
+    ol_sound_out_stop();
     ol_video_stop();
     ol_input_stop();
     tpk_sdlog_flush();

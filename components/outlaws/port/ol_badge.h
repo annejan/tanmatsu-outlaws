@@ -36,6 +36,8 @@ void ol_pages_close(void);     // back to the game's pictures
 enum {
 	OL_KEY_FORWARD, OL_KEY_BACK, OL_KEY_LEFT, OL_KEY_RIGHT, OL_KEY_STEP_LEFT, OL_KEY_STEP_RIGHT, OL_KEY_RUN, OL_KEY_JUMP,
 	OL_KEY_CROUCH, OL_KEY_USE, OL_KEY_FIRE, OL_KEY_FIRE2, OL_KEY_LOOK_UP, OL_KEY_LOOK_DOWN, OL_KEY_CENTRE, OL_KEY_MENU,
+	OL_KEY_RELOAD, OL_KEY_NEXT, OL_KEY_BEFORE,
+	OL_KEY_WEAPON_1, OL_KEY_WEAPON_9 = OL_KEY_WEAPON_1 + 8,
 	OL_KEY_COUNT
 };
 void ol_input_start(void);
@@ -51,6 +53,15 @@ typedef struct {
 } ol_pad_t;
 void ol_pad(ol_pad_t* out);
 void ol_mouse(int* dx, int* dy, uint8_t* down);  // since the last call; bit 0 left, bit 1 right
+
+// ol_sound_out.c
+int  ol_sound_out_start(void);  // the rate; 0: no sound
+void ol_sound_out_stop(void);
+void ol_sound_out_stats(uint32_t* total_us, uint32_t* longest_us);  // since the last call
+void ol_volume_set(int percent);
+void ol_volume_step(int step);  // a volume key: 1 or -1
+int  ol_volume(void);
+bool ol_volume_changed(void);   // by a key, since the last question
 
 #ifdef __cplusplus
 }

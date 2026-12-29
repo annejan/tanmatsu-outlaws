@@ -1,0 +1,65 @@
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The audio task (tpk_audio, second core) calls the game's mixer. It starts
+// with the first level that is played: a measuring run stays silent.
+
+#include "bsp/input.h"
+#include "esp_timer.h"
+#include "ol_badge.h"
+#include "ol_sound.h"
+#include "tpk_audio.h"
+
+static bool              running;
+static int               volume = 80;
+static volatile bool     changed;
+static volatile uint32_t total_us, longest_us;
+
+static void fill(int16_t* samples, int frames) {
+    const int64_t start = esp_timer_get_time();
+    ol_sound_mix(samples, frames);
+    const uint32_t spent = (uint32_t)(esp_timer_get_time() - start);
+    total_us             = total_us + spent;
+    if (spent > longest_us) {
+        longest_us = spent;
+    }
+}
+
+int ol_sound_out_start(void) {
+    if (!running) {
+        running = tpk_audio_start(fill) == ESP_OK;
+        tpk_audio_set_volume(volume);
+    }
+    return running ? TPK_AUDIO_SAMPLE_RATE : 0;
+}
+
+void ol_sound_out_stop(void) {
+    if (running) {
+        running = false;
+        tpk_audio_stop();
+    }
+}
+
+void ol_volume_set(int percent) {
+    volume = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+    if (running) {
+        tpk_audio_set_volume(volume);
+    }
+}
+void ol_volume_step(int step) {
+    ol_volume_set(volume + step * 5);
+    changed = true;
+}
+int  ol_volume(void) { return volume; }
+bool ol_volume_changed(void) {
+    const bool was = changed;
+    changed        = false;
+    return was;
+}
+
+void ol_sound_out_stats(uint32_t* total, uint32_t* longest) {
+    *total     = total_us;
+    *longest   = longest_us;
+    total_us   = 0;
+    longest_us = 0;
+}

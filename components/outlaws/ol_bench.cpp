@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
 // SPDX-License-Identifier: MIT
 #include "ol_bench.h"
+#include "ol_enemy.h"
 #include "ol_game.h"
 #include "ol_level.h"
 #include "ol_port.h"
+#include "ol_things.h"
 
 #include <algorithm>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -74,11 +77,48 @@ void ol_bench_end(void)
 	s_sum.on = false;
 }
 
-static bool show(const OlCamera& c, uint32_t game)
+void ol_test_player(OlControls& in, float seconds)
 {
-	ol_render(s_pixels, c);
-	if (s_sum.on) { ol_bench_add(game, c); }
-	ol_video_show(s_pixels, ol_render_palette(c.sector));
+	static float x, z;
+	static int still;
+	OlEnemyInfo e, best = {};
+	float near = 90;
+	const OlPoint eye = ol_player_eye();
+	for (int i = 0; ol_enemy_info(i, &e); i++)
+	{
+		const float d = hypotf(e.x - eye.x, e.z - eye.z);
+		if (d >= near || !strcmp(e.state, "dead") || !ol_sees(eye, ol_player.sector, { e.x, e.y + 4, e.z })) { continue; }
+		near = d;
+		best = e;
+	}
+	const bool moved = hypotf(ol_player.x - x, ol_player.z - z) > 0.1f;
+	x = ol_player.x;
+	z = ol_player.z;
+	if (best.name)
+	{
+		const float yaw = atan2f(best.x - eye.x, best.z - eye.z) * 57.29578f, pitch = atan2f(best.y + 4 - eye.y, near) * 57.29578f;
+		const float turn = remainderf(yaw - ol_player.yaw, 360), look = pitch - ol_player.pitch;
+		in.turn = std::clamp(turn, -240 * seconds, 240 * seconds);
+		in.look = std::clamp(look, -120 * seconds, 120 * seconds);
+		if (ol_weapon_loaded() == 0 && ol_weapon_reserve() == 0) { in.hand.choose = ol_have("ICART") > 0 ? 3 : 1; }
+		in.hand.fire = fabsf(turn) < 3 && fabsf(look) < 3;
+		still = 0;
+		return;
+	}
+	in.move.forward = 1;
+	in.move.run = true;
+	still = moved ? 0 : still + 1;
+	if (ol_random_int(90) == 0) { in.turn = ol_random(-60, 60); }
+	if (still > 8) { in.turn = float(ol_random_int(200) + 40); in.use = true; still = 0; }
+}
+
+static bool show(const OlCamera& c, uint32_t game, bool all = false)
+{
+	const uint32_t from = ol_clock();
+	if (all) { ol_game_draw(s_pixels); } else { ol_render(s_pixels, c); }
+	// What the game draws over the picture counts as the game's.
+	if (s_sum.on) { ol_bench_add(all ? game + (ol_clock() - from) - ol_render_time.all : game, c); }
+	ol_video_show(s_pixels, all ? ol_game_palette() : ol_render_palette(c.sector));
 	return s_turn();
 }
 
@@ -99,11 +139,29 @@ bool ol_bench_run(char* text, uint8_t* pixels, bool (*turn)(void))
 			ol_render_size(int(v[0]), int(v[1]), v[2] > 0 ? v[2] : 1);
 			ol_log("size %.0f x %.0f", v[0], v[1]);
 		}
-		else if (!strcmp(cmd, "level"))
+		else if (!strcmp(cmd, "hunt"))
 		{
+			for (int i = 0; i < int(v[0] / tick + 0.5f); i++)
+			{
+				OlControls in = {};
+				ol_test_player(in, tick);
+				const uint32_t from = ol_clock();
+				ol_game_tick(in, tick);
+				if (!show(ol_game_camera(), ol_clock() - from, true)) { return false; }
+			}
+			const OlEnemyCount c = ol_enemy_count();
+			ol_log("  outlaws %d of %d, awake %d; health %.1f", c.alive, c.all, c.awake, ol_me.health);
+		}
+		else if (!strcmp(cmd, "level") || !strcmp(cmd, "play"))
+		{
+			char how[16] = "";
+			sscanf(line, "%*s %*s %15s", how);
+			const uint32_t hard = *cmd == 'l' ? OL_EVERYTHING : !strcmp(how, "good") ? OL_GOOD : !strcmp(how, "ugly") ? OL_UGLY : OL_BAD;
 			OlMachine m;
 			ol_machine(&m, true);
-			if (!ol_game_level(name, 0)) { return false; }
+			if (*cmd == 'p') { ol_game_new(); }
+			if (!ol_game_level(name, hard)) { return false; }
+			ol_me.immortal = *cmd == 'p';
 			ol_machine(&m, false);
 			ol_log("  free after the load: internal %u (least %u), PSRAM %u (least %u); panel %u late, longest %.1f ms", m.internal, m.internal_least, m.psram,
 			       m.psram_least, m.late, m.longest_us / 1000.0);
