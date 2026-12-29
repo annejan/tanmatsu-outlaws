@@ -31,7 +31,7 @@ static float s_done_for;
 static std::string s_name;
 static OlMe s_me_then;                      // at the start of the level
 static std::vector<OlCarried> s_pockets_then;
-static int s_slot_then = 2;
+static OlHands s_hands_then;
 
 static void script_sound(const char* wav, int sector, bool loop, bool on)
 {
@@ -71,17 +71,17 @@ bool ol_game_level(const char* name, uint32_t difficulty)
 	{
 		ol_inf_host = { ol_have_use, ol_take_use, script_says, script_event, script_sound, ol_move_blocked };
 		ol_hud_load();
-		if (s_new) { ol_new_game(); ol_weapon_new_game(); s_slot_then = 2; s_new = false; }
+		if (s_new) { ol_new_game(); ol_weapon_new_game(); s_new = false; }
 		// The marshal comes to the ranch with empty hands.
-		if (!strcasecmp(wanted.c_str(), "RANCH")) { ol_pockets.clear(); s_slot_then = 1; }
+		if (!strcasecmp(wanted.c_str(), "RANCH")) { ol_pockets.clear(); }
 		ol_me.dead = false;
 		ol_me.health = std::max(ol_me.health, 5.f);  // not certain what a new level gives
 		ol_me.message_left = ol_me.red = 0;
 		s_name = wanted;
 		s_me_then = ol_me;
 		s_pockets_then = ol_pockets;
-		if (ol_weapon_slot() > 0 && !ol_pockets.empty()) { s_slot_then = ol_weapon_slot(); }
-		ol_weapon_start(s_slot_then);
+		s_hands_then = ol_weapon_hands();
+		ol_weapon_start(s_hands_then);
 		ol_things_load();
 	}
 	const uint64_t end = ol_time_us();
@@ -99,6 +99,7 @@ bool ol_game_again(void)
 {
 	ol_me = s_me_then;
 	ol_pockets = s_pockets_then;
+	ol_weapon_start(s_hands_then);
 	return ol_game_level(s_name.c_str(), ol_level.difficulty);
 }
 

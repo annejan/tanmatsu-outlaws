@@ -13,7 +13,9 @@ struct OlTrigger {
 	int turn;           // -1, 1: the one before, the next
 };
 
-void ol_weapon_start(int slot);              // at the start of a level
+struct OlHands { int slot, magazine[10]; };   // to put aside at the start of a level
+OlHands ol_weapon_hands(void);
+void ol_weapon_start(const OlHands& hands);  // at the start of a level
 void ol_weapon_new_game(void);               // all magazines full
 void ol_weapon_found(const char* item);      // it came into the pockets
 void ol_weapon_tick(const OlTrigger& in, float seconds);

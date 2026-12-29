@@ -147,14 +147,25 @@ bool can_load(void) { return s_slot != FISTS && !thrown(s_slot) && s_magazine[s_
 
 void ol_weapon_new_game(void)
 {
+	s_slot = 2;
 	for (int i = 2; i < 10; i++) { s_magazine[i] = std::max(1, ol_item_keep(KINDS[i].hand)->num("SHOT_CAPACITY", 1)); }
 }
 
-void ol_weapon_start(int slot)
+OlHands ol_weapon_hands(void)
 {
+	OlHands h = { s_slot, {} };
+	std::copy(s_magazine, s_magazine + 10, h.magazine);
+	return h;
+}
+
+void ol_weapon_start(const OlHands& hands)
+{
+	const int slot = hands.slot;
+	std::copy(hands.magazine, hands.magazine + 10, s_magazine);
+	s_was_down = true;  // the press that started the level is no shot
 	s_next = 0;
 	s_change = 0;
-	take(has(slot) ? slot : has(s_slot) ? s_slot : FISTS);
+	take(has(slot) ? slot : has(2) ? 2 : FISTS);
 }
 
 void ol_weapon_found(const char* item)

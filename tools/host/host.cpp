@@ -163,9 +163,9 @@ static void picture(const std::string& name)
 static void status(const char* what)
 {
 	const OlEnemyCount c = ol_enemy_count();
-	printf("%s: at %.1f %.1f %.1f yaw %.0f pitch %.0f, sector %d; health %.2f, armour %.0f, weapon %d with %d and %d; outlaws %d, alive %d, awake %d; kills %d%s%s\n", what, ol_player.x,
+	printf("%s: at %.1f %.1f %.1f yaw %.0f pitch %.0f, sector %d; health %.2f, armour %.0f, weapon %d with %d and %d; outlaws %d, alive %d, awake %d; kills %d%s%s%s\n", what, ol_player.x,
 	       ol_player.y, ol_player.z, ol_player.yaw, ol_player.pitch, ol_player.sector, ol_me.health, ol_me.armour, ol_weapon_slot(), ol_weapon_loaded(), ol_weapon_reserve(), c.all, c.alive,
-	       c.awake, ol_me.kills, ol_me.message_left > 0 ? "; says: " : "", ol_me.message_left > 0 ? ol_me.message.c_str() : "");
+	       c.awake, ol_me.kills, ol_game_state() == OL_DONE ? "; level done" : ol_game_state() == OL_DEAD ? "; dead" : "", ol_me.message_left > 0 ? "; says: " : "", ol_me.message_left > 0 ? ol_me.message.c_str() : "");
 }
 static void outlaws(void)
 {
