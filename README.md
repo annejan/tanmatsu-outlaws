@@ -84,7 +84,7 @@ start menu takes the newest savegame.
 
 A savegame belongs to the level as your edition has it. With files of another edition the app refuses it, and says so.
 Every savegame carries the number of its format. A later version of the app reads the format of 0.1.0, or shows "(of
-another version)" and leaves the file alone.
+another version)" and does not write over it by itself: an automatic one goes to `save0-other.ols`.
 
 ## When something goes wrong
 

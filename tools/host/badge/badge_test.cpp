@@ -951,7 +951,14 @@ static void other_versions(void)
 	shot("other-version");
 	power();
 	ended();
-	patch(4, version);
+	start("the automatic save puts it aside");
+	choose();  // "New game"
+	step(1500);
+	CHECK(!in_menu());
+	power();
+	ended();
+	CHECK(exists("save0-other.ols"));
+	remove(OL_GAME_DIR "/save0-other.ols");
 	CHECK(ol_save_info(OL_GAME_DIR "/save0.ols", &info) == OL_SAVE_GOOD);
 	patch(16, patch(16, 0) + 1);  // the edition: the sum is wrong as well then
 	CHECK(!ol_save_load(OL_GAME_DIR "/save0.ols"));
@@ -971,6 +978,11 @@ static void start_check(void)
 
 static void power_button(void)
 {
+	start("the power button in the list of levels");
+	down(START_LEVEL - START_NEW);
+	choose();
+	power();
+	ended();
 	begin_level("the power button in the game", 0);
 	power();
 	ended();

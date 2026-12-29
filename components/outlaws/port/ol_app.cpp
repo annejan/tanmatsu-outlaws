@@ -298,11 +298,13 @@ void save_by_itself(void)
 {
 	if (!can_save()) { return; }
 	const Saves saves;
+	// Nobody chose to write over a game of another version: it goes aside.
+	if (saves.kind[0] == OL_SAVE_OTHER) { rename(save_path(0).c_str(), OL_GAME_DIR "/save0-other.ols"); }
 	ol_save_write(save_path(0).c_str(), saves.number);
 }
 
-// True: chosen. For saving without the game's own place.
-bool choose_save(bool to_save)
+// CHOOSE: done, BACK, or CLOSE. For saving without the game's own place.
+tpk_did_t choose_save(bool to_save)
 {
 	const Saves saves;
 	const int first = to_save ? 1 : 0;
@@ -322,7 +324,8 @@ bool choose_save(bool to_save)
 			rows[i - first] = { names[i], saves.text[i].c_str(), false, saves.kind[i] != OL_SAVE_GOOD, i ? nullptr : "Written at the start of a level and when you leave the game" };
 		}
 		const tpk_did_t did = tpk_menu_list(to_save ? "Save the game" : "Load a game", rows, SAVES - first, &row);
-		if (did == TPK_BACK || did == TPK_CLOSE || ol_leaving()) { return false; }
+		if (did == TPK_CLOSE || ol_leaving()) { return TPK_CLOSE; }
+		if (did == TPK_BACK) { return did; }
 		if (did != TPK_CHOOSE) { continue; }
 		const int at = row + first;
 		if (!to_save)
@@ -333,13 +336,13 @@ bool choose_save(bool to_save)
 				continue;
 			}
 			s_load = save_path(at);
-			return true;
+			return did;
 		}
 		if (saves.kind[at] != OL_SAVE_NONE && tpk_menu_ask("Save the game", "Write over this game?", saves.text[at].c_str(), "Yes, write over it") != TPK_CHOOSE) { continue; }
 		wait_page("Save the game", "Saving");
 		const bool ok = ol_save_write(save_path(at).c_str(), saves.number);
 		tpk_menu_note(ok ? "Saved" : "NOT saved: is the card full?", !ok);
-		return true;
+		return did;
 	}
 }
 
@@ -367,8 +370,13 @@ Next pause_menu(void)
 		switch (row)
 		{
 		case GO: return GO_ON;
-		case SAVE: if (can_save() && choose_save(true)) { row = GO; } break;
-		case LOADS: if (choose_save(false)) { return LOAD; } break;
+		case SAVE:
+			if (!can_save()) { break; }
+			switch (choose_save(true)) { case TPK_CHOOSE: row = GO; break; case TPK_CLOSE: return GO_ON; default: break; }
+			break;
+		case LOADS:
+			switch (choose_save(false)) { case TPK_CHOOSE: return LOAD; case TPK_CLOSE: return GO_ON; default: break; }
+			break;
 		case START_AGAIN: return AGAIN;
 		case TO_START: return START_MENU;
 		case KEYS: if (tpk_menu_keys() == TPK_CLOSE) { return GO_ON; } break;
@@ -483,7 +491,7 @@ Next play(Next how)
 
 // ---- The start -----------------------------------------------------------------
 
-bool choose_level(void)
+tpk_did_t choose_level(void)
 {
 	int row = s_last_level;
 	static tpk_row_t rows[40];
@@ -496,8 +504,9 @@ bool choose_level(void)
 			rows[n] = { ol_levels[n].title, there ? (n < ol_campaign_count ? nullptr : "extra") : "not on the card", false, true, nullptr };
 		}
 		const tpk_did_t did = tpk_menu_list("Choose a level", rows, n, &row);
-		if (did == TPK_BACK || did == TPK_CLOSE || ol_leaving()) { return false; }
-		if (did == TPK_CHOOSE) { s_last_level = row; return true; }
+		if (did == TPK_CLOSE || ol_leaving()) { return TPK_CLOSE; }
+		if (did == TPK_BACK) { return did; }
+		if (did == TPK_CHOOSE) { s_last_level = row; return did; }
 	}
 }
 
@@ -530,8 +539,12 @@ Next start_menu(void)
 			s_load = save_path(saves.newest);
 			return LOAD;
 		case NEW: s_last_level = 0; return NEW_GAME;
-		case LOADS: if (choose_save(false)) { return LOAD; } break;
-		case LEVEL: if (choose_level()) { return NEW_GAME; } break;
+		case LOADS:
+			switch (choose_save(false)) { case TPK_CHOOSE: return LOAD; case TPK_CLOSE: return LEAVE; default: break; }
+			break;
+		case LEVEL:
+			switch (choose_level()) { case TPK_CHOOSE: return NEW_GAME; case TPK_CLOSE: return LEAVE; default: break; }
+			break;
 		case KEYS: if (tpk_menu_keys() == TPK_CLOSE) { return LEAVE; } break;
 		default: return LEAVE;
 		}
