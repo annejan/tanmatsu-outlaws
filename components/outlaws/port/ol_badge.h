@@ -1,0 +1,57 @@
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Outlaws on the Tanmatsu: what main/ and the files of port/ share.
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include "tpk_menu.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define OL_SD_MOUNT "/sd"
+#define OL_FOLDER   "/outlaws"  // as the player sees it on the card
+#define OL_GAME_DIR OL_SD_MOUNT OL_FOLDER
+
+enum { OL_MAX_WIDTH = 400, OL_MAX_HEIGHT = 240 };
+
+// ol_tanmatsu.c
+void ol_tanmatsu_start(bool card);  // the game on a task of its own; returns at once
+void ol_tanmatsu_leave(void);  // the power button; a second call does not wait for the game
+bool ol_leaving(void);
+void ol_progress(void);        // for the stall detector: once in each picture
+
+// ol_app.cpp, on the game's task; returns when the player leaves
+void ol_app_run(bool card);
+
+// ol_video.c
+extern uint8_t ol_frame[OL_MAX_WIDTH * OL_MAX_HEIGHT];
+bool ol_video_start(void);
+void ol_video_stop(void);
+bool ol_pages_open(void);      // the menu's pictures; false: no memory
+void ol_pages_close(void);     // back to the game's pictures
+
+// ol_input.c
+enum {
+	OL_KEY_FORWARD, OL_KEY_BACK, OL_KEY_LEFT, OL_KEY_RIGHT, OL_KEY_STEP_LEFT, OL_KEY_STEP_RIGHT, OL_KEY_RUN, OL_KEY_JUMP,
+	OL_KEY_CROUCH, OL_KEY_USE, OL_KEY_FIRE, OL_KEY_FIRE2, OL_KEY_LOOK_UP, OL_KEY_LOOK_DOWN, OL_KEY_CENTRE, OL_KEY_MENU,
+	OL_KEY_COUNT
+};
+void ol_input_start(void);
+void ol_input_stop(void);
+void ol_input_menu(bool open);  // the keys go to the menu
+bool ol_key_down(int key);
+bool ol_key_hit(int key);       // it went down since the last question
+typedef struct {
+	bool    there;
+	float   lx, ly, rx, ry;     // -1 to 1; up is above 0
+	float   lt, rt;             // 0 to 1
+	uint8_t keys[OL_KEY_COUNT]; // 1: a button for this is down
+} ol_pad_t;
+void ol_pad(ol_pad_t* out);
+void ol_mouse(int* dx, int* dy, uint8_t* down);  // since the last call; bit 0 left, bit 1 right
+
+#ifdef __cplusplus
+}
+#endif

@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# The game's static data without start values goes to PSRAM: the engine's
+# lists of wall segments alone are 350 KB. In internal RAM stay the picture
+# (ol_video, 96 KB) and what the tasks of port/ share. A small table that a
+# drawing loop reads for each pixel is marked OL_FAST in its file.
+
+[scheme:ol_extram_bss]
+entries:
+    bss -> extern_ram
+    common -> extern_ram
+
+[mapping:outlaws]
+archive: liboutlaws.a
+entries:
+    if ESP_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
+        * (ol_extram_bss)
+        ol_input (default)
+        ol_tanmatsu (default)
+        ol_video (default)

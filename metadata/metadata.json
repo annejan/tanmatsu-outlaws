@@ -1,0 +1,26 @@
+{
+  "name": "Outlaws TEST",
+  "description": "A test build of LucasArts' Outlaws from 1997 - levels to walk through and a speed test. Bring your own data in /outlaws on the SD card.",
+  "categories": [
+    "games"
+  ],
+  "version": "0.0.1",
+  "icon": {
+    "16x16": "icon16.png",
+    "32x32": "icon32.png",
+    "64x64": "icon64.png"
+  },
+  "author": "Anne Jan Brouwer with parts of The Force Engine and OutlawsVR",
+  "license_type": "GPL-2.0-only",
+  "application": [
+    {
+      "targets": [
+        "tanmatsu"
+      ],
+      "revision": 1,
+      "bsp_version": 2,
+      "type": "appfs",
+      "executable": "outlaws.bin"
+    }
+  ]
+}
