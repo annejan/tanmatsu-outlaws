@@ -183,6 +183,9 @@ the usual Huffman tables) with IMA ADPCM, 22,050 Hz, stereo: 581 MB together, th
 - Passed over at once: no folder, no file, a file shorter than its head says. A picture that cannot be decoded ends the film.
 - On the PC, IN_SHB gives 4,971 of 4,971 pictures, and the sound matches ffmpeg's decoder (correlation 0.999).
 
+**Not yet tried on a badge (0.2.0):** how long the chip's decoder needs for a picture, whether films keep 12 pictures a
+second and their sound from the card, how long a menu takes to open, and whether the letters read well on the panel.
+
 ## The release build against the one that was played
 
 905cd5c was played by hand. Since then in the app: walls and things worked out once for a picture (196 pictures the same
