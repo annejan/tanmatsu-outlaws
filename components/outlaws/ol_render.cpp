@@ -66,7 +66,10 @@ static uint8_t s_palettes[8][768];
 static uint8_t s_shade[8][16][256];  // a shade over a colour, for each palette
 static uint8_t (*s_shades)[256];
 static int cmap_of(const OlSector& s);
-static const uint8_t s_ramp[128] = { 31 };
+// The light at the camera, by a quarter of a unit: how much of 31 is lost. The
+// original's lantern has 1 + 0.2362 for each; from OutlawsVR's notes on it.
+static uint8_t s_ramp[128];
+static float s_zoom = 1, s_near, s_focal, s_focal_y;
 static OlCamera s_camera;
 static float s_sin, s_cos, s_sky_table[MAX_COLUMNS];
 static float s_depth[MAX_DEPTH + 1][MAX_COLUMNS];
@@ -90,9 +93,30 @@ void ol_render_size(int width, int height, float pixel_aspect)
 	s_cameraLightSource = 0;
 	s_lightSourceRamp = s_ramp;
 	s_flatLighting = JFALSE;
-	const float scale = s_rcfltState.nearPlaneHalfLen * 2 / width;
-	for (int x = 0; x < width; x++) { s_sky_table[x] = atanf((x - width / 2) * scale) / (2 * PI); }
+	for (int i = 0; i < 128; i++) { s_ramp[i] = uint8_t(std::min(31, 1 + int(0.2362f * i))); }
+	s_near = s_rcfltState.nearPlaneHalfLen;
+	s_focal = s_rcfltState.focalLength;
+	s_focal_y = s_rcfltState.focalLenAspect;
+	s_zoom = 0;
+	ol_render_zoom(1);
 	s_arena.resize(size_t(width) * 2 * 400);
+}
+
+void ol_render_zoom(float zoom)
+{
+	if (zoom == s_zoom) { return; }
+	s_zoom = zoom;
+	s_rcfltState.nearPlaneHalfLen = s_near / zoom;
+	s_rcfltState.focalLength = s_focal * zoom;
+	s_rcfltState.focalLenAspect = s_focal_y * zoom;
+	const float scale = s_rcfltState.nearPlaneHalfLen * 2 / s_width;
+	for (int x = 0; x < s_width; x++) { s_sky_table[x] = atanf((x - s_width / 2) * scale) / (2 * PI); }
+}
+
+void ol_render_lamp(int flicker)
+{
+	s_cameraLightSource = flicker > 0;
+	s_worldAmbient = flicker > 0 ? flicker : MAX_LIGHT_LEVEL;
 }
 
 void ol_render_get_size(int* width, int* height) { *width = s_width; *height = s_height; }

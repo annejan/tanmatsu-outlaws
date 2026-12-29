@@ -5,6 +5,7 @@
 // The fields of the files and the rules for slopes and for how a texture lies
 // on a floor are from OutlawsVR (OutlawsLevel.cpp).
 #include "ol_level.h"
+#include "ol_state.h"
 #include "ol_files.h"
 
 #include <algorithm>
@@ -350,6 +351,7 @@ static void load_objects(const std::string& name, uint32_t difficulty)
 		if (at < 0) { at = ol_sector_at(o->x, o->y, o->z); }
 		ol_object_move(o, at);
 		ol_level.objects.push_back(o);
+		o->born = ++ol_level.born;
 		// The makers left things beside the map (MINER has a start there): the
 		// start is the last one inside its sector.
 		if (o->item->name == "PLAYER")
@@ -388,4 +390,113 @@ void ol_items_free(void)
 	for (OlItem* i : s_items) { delete i; }
 	s_items.clear();
 	ol_sprites_free(true);
+}
+
+// ---- For a savegame -----------------------------------------------------------
+
+static void textures_state(OlState& s)
+{
+	// First those of the level, then the copies that walls got of their own.
+	size_t plain = 0;
+	while (plain < ol_textures.size() && !ol_textures[plain].own) { plain++; }
+	if (!s.same(plain)) { return; }
+	const size_t n = s.count(ol_textures.size());
+	for (size_t i = 0; i < n; i++)
+	{
+		if (i >= plain)
+		{
+			int from = 0;
+			if (!s.loading) { while (ol_textures[from].name != ol_textures[i].name) { from++; } }
+			s.io(from);
+			if (!s.in(from, plain)) { return; }
+			if (s.loading) { const OlTexture copy = ol_textures[from]; ol_textures.push_back(copy); ol_textures[i].own = true; }
+		}
+		OlTexture& t = ol_textures[i];
+		if (t.steps.empty()) { continue; }
+		// Which step showed the picture: its number can be another one next time.
+		int shown = -1;
+		for (size_t k = 0; k < t.steps.size(); k++) { if (t.steps[k].op == OlAtxStep::TEXTURE && t.steps[k].image == t.image) { shown = int(k); break; } }
+		s.io(shown, t.step, t.rate, t.wait, t.stopped);
+		if (s.loading && shown >= 0 && s.in(shown, t.steps.size())) { t.image = t.steps[shown].image; }
+	}
+}
+
+static void objects_state(OlState& s)
+{
+	const std::vector<OlObject*> fresh = ol_level.objects;
+	std::vector<OlObject*> list, unused = fresh;
+	if (!s.same(ol_level.born)) { return; }
+	const size_t n = s.count(fresh.size());
+	for (size_t i = 0; i < n && s.ok; i++)
+	{
+		OlObject none, *o = s.loading ? &none : fresh[i];
+		std::string item = s.loading ? "" : o->item->name;
+		bool kept = !s.loading && o->item->kept;
+		int born = o->born, sector = o->sector;
+		s.io(born, item, kept, sector);
+		if (s.loading)
+		{
+			if (!s.ok || born < 0 || born > int(fresh.size()) || sector < -1 || sector >= int(ol_level.s.size())) { s.ok = false; break; }
+			if (born)
+			{
+				o = unused[born - 1];
+				unused[born - 1] = nullptr;
+				if (!o) { s.ok = false; break; }
+				if (o->item->name != item) { s.ok = false; list.push_back(o); break; }
+			}
+			else { o = new OlObject; o->item = kept ? ol_item_keep(item.c_str()) : ol_item(item.c_str()); }
+			o->sector = sector;
+			list.push_back(o);
+		}
+		s.io(o->x, o->y, o->z, o->yaw, o->pitch, o->flags, o->flags2, o->chor, o->time, o->hidden, o->once, o->radius, o->height);
+		const OlSprite* p = o->item->sprite;
+		if (s.loading && o->chor && (!p || !s.in(o->chor, p->chors.size()))) { s.ok = false; }
+	}
+	if (!s.loading) { return; }
+	// Also after an error every object is in the list once: it is freed from there.
+	if (!s.ok) { for (OlObject* o : unused) { if (o) { list.push_back(o); } } }
+	else { for (OlObject* o : unused) { if (o == ol_level.player && o) { s.ok = false; list.push_back(o); } else { delete o; } } }
+	ol_level.objects = list;
+	for (OlSector& c : ol_level.s) { c.objects.clear(); }
+	for (OlObject* o : list) { if (o->sector >= 0) { ol_level.s[o->sector].objects.push_back(o); } }
+}
+
+int ol_object_index(const OlObject* o)
+{
+	const auto& l = ol_level.objects;
+	const auto at = std::find(l.begin(), l.end(), o);
+	return at == l.end() ? -1 : int(at - l.begin());
+}
+
+void ol_level_state(OlState& s)
+{
+	textures_state(s);
+	if (!s.same(ol_level.s.size())) { return; }
+	for (OlSector& c : ol_level.s)
+	{
+		if (!s.same(c.v.size()) || !s.same(c.w.size())) { return; }
+		s.io(c.ambient);
+		for (OlPlane* p : { &c.floor, &c.ceil }) { s.io(p->y, p->slope, p->scroll_x, p->scroll_z); }
+		for (OlVertex& v : c.v) { s.io(v.x, v.z); }
+		for (OlWall& w : c.w)
+		{
+			s.io(w.flags);
+			for (OlPart* p : { &w.mid, &w.top, &w.bot, &w.sign })
+			{
+				int16_t tex = int16_t(p->tex);
+				s.io(tex);
+				if (tex < 0) { if (s.loading) { p->tex = -1; } continue; }
+				if (!s.in(tex, ol_textures.size())) { return; }
+				p->tex = tex;
+				s.io(p->x, p->y);
+			}
+		}
+	}
+	if (s.loading)
+	{
+		// All bounds first: a slope can hang on a wall of another sector.
+		for (size_t i = 0; i < ol_level.s.size(); i++) { ol_bounds_update(int(i)); }
+		for (size_t i = 0; i < ol_level.s.size(); i++) { ol_planes_update(int(i)); }
+	}
+	objects_state(s);
 }

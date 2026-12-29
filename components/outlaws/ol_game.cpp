@@ -6,8 +6,10 @@
 #include "ol_hud.h"
 #include "ol_inf.h"
 #include "ol_level.h"
+#include "ol_music.h"
 #include "ol_port.h"
 #include "ol_sound.h"
+#include "ol_state.h"
 #include "ol_things.h"
 
 #include <algorithm>
@@ -27,7 +29,7 @@ const int ol_level_count = int(sizeof(ol_levels) / sizeof(*ol_levels)), ol_campa
 
 static int s_drawn_sector;
 static bool s_alive, s_new = true, s_done;
-static float s_done_for;
+static float s_done_for, s_seconds;
 static std::string s_name;
 static OlMe s_me_then;                      // at the start of the level
 static std::vector<OlCarried> s_pockets_then;
@@ -72,7 +74,8 @@ bool ol_game_level(const char* name, uint32_t difficulty)
 	{
 		ol_inf_host = { ol_have_use, ol_take_use, script_says, script_event, script_sound, ol_move_blocked };
 		ol_hud_load();
-		if (s_new) { ol_new_game(); ol_weapon_new_game(); s_new = false; }
+		ol_music_script(ol_level.music.c_str());
+		if (s_new) { ol_new_game(); ol_weapon_new_game(); s_new = false; s_seconds = 0; }
 		// The marshal comes to the ranch with empty hands.
 		if (!strcasecmp(wanted.c_str(), "RANCH")) { ol_pockets.clear(); }
 		ol_me.dead = false;
@@ -84,7 +87,9 @@ bool ol_game_level(const char* name, uint32_t difficulty)
 		s_hands_then = ol_weapon_hands();
 		ol_weapon_start(s_hands_then);
 		ol_things_load();
+		ol_items_start();
 	}
+	else { ol_render_lamp(-1); }
 	const uint64_t end = ol_time_us();
 	ol_files_stats(&kb, &ms);
 	size_t walls = 0;
@@ -128,12 +133,14 @@ void ol_game_stand(float x, float z, float yaw, float y)
 void ol_game_tick(const OlControls& in, float seconds)
 {
 	OlBody& p = ol_player;
-	p.yaw = fmodf(p.yaw + in.turn + 720, 360);
+	const float zoom = s_alive ? ol_weapon_zoom() : 1;
+	p.yaw = fmodf(p.yaw + in.turn / zoom + 720, 360);
 	ol_level.player->yaw = p.yaw;
-	p.pitch = in.centre ? 0 : std::clamp(p.pitch + in.look, -45.f, 45.f);
+	p.pitch = in.centre ? 0 : std::clamp(p.pitch + in.look / zoom, -45.f, 45.f);
 	const bool acts = !ol_me.dead || !s_alive;
 	if (in.use && acts && !(s_alive && ol_things_use())) { ol_move_use(); }
 	OlTrigger hand = in.hand;
+	OlItemKeys item = in.item;
 	// Short steps: a slow picture must not carry the player through a wall.
 	const int steps = std::clamp(int(ceilf(seconds * 30 - 0.01f)), 1, 8);
 	for (int i = 0; i < steps; i++)
@@ -146,9 +153,12 @@ void ol_game_tick(const OlControls& in, float seconds)
 		if (acts) { ol_weapon_tick(hand, s); }
 		hand.reload = false;  // a press counts once
 		hand.choose = hand.turn = 0;
+		ol_items_tick(item, s);
+		item = {};
 		ol_enemies_tick(s);
 		ol_things_tick(s);
 		s_done |= ol_enemy_count().boss_down;
+		s_seconds += s;
 		if (s_done) { s_done_for += s; }
 	}
 }
@@ -181,6 +191,29 @@ void ol_game_draw(uint8_t* pixels)
 {
 	const OlCamera c = ol_game_camera();
 	s_drawn_sector = c.sector;
+	ol_render_zoom(s_alive ? ol_weapon_zoom() : 1);
 	ol_render(pixels, c);
 	if (s_alive) { ol_hud_draw(pixels, c.sector); }
+}
+
+float ol_game_seconds(void) { return s_seconds; }
+
+void ol_game_io(OlState& s)
+{
+	if (!s.loading) { ol_effects_free(); }  // smoke and the like is over in a moment: it does not come along
+	ol_level_state(s);
+	ol_things_state(s);
+	ol_inf_state(s);
+	ol_enemies_state(s);
+	ol_weapon_state(s);
+	ol_items_state(s);
+	OlBody& p = ol_player;
+	s.io(p.x, p.y, p.z, p.vx, p.vy, p.vz, p.yaw, p.pitch, p.radius, p.height, p.eye, p.step_left, p.sector, p.on_ground, p.crouched);
+	if (!s.in(p.sector, ol_level.s.size())) { p.sector = 0; }
+	ol_me_state(s, ol_me, ol_pockets);
+	// What "start this level again" goes back to
+	ol_me_state(s, s_me_then, s_pockets_then);
+	s.io(s_hands_then.slot);
+	for (int& m : s_hands_then.magazine) { s.io(m); }
+	s.io(s_done, s_done_for, s_seconds);
 }

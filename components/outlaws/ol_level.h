@@ -82,6 +82,7 @@ struct OlObject {
 	int chor = 0;
 	float time = 0;
 	bool hidden = false;
+	int born = 0;                  // its place in the level's file, from 1; 0: made later
 	bool once = false;             // its animation runs once and holds the last picture
 	float radius = 0, height = 0;  // what stands in the way of a body; 0: nothing does
 	bool on_difficulty(uint32_t bit) const { const uint32_t d = flags2 & 0xf0000000u; return !d || !bit || (d & bit); }
@@ -96,6 +97,7 @@ struct OlLevel {
 	std::vector<OlSector> s;
 	std::vector<OlObject*> objects;
 	OlObject* player = nullptr;
+	int born = 0;                  // objects in the level's file
 	uint32_t difficulty = 0;
 };
 extern OlLevel ol_level;
@@ -109,6 +111,7 @@ bool ol_item_known(const char* name);        // is there such a file?
 void ol_items_free(void);                    // the kept ones too
 OlObject* ol_object_new(OlItem* item, int sector, float x, float y, float z, float yaw);
 void ol_object_delete(OlObject* o);
+int  ol_object_index(const OlObject* o);     // in ol_level.objects
 void ol_planes_update(int sector);  // after a height, a slope or a vertex changed
 void ol_bounds_update(int sector);
 // The sector at a point: the highest floor at or below y. -1: outside.

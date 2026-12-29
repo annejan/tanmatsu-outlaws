@@ -10,6 +10,7 @@
 #include "ol_level.h"
 #include "ol_move.h"
 #include "ol_sound.h"
+#include "ol_state.h"
 #include "ol_things.h"
 
 #include <algorithm>
@@ -34,6 +35,9 @@ int s_chor, s_cursor;
 bool s_other;
 float s_time, s_change;
 bool s_was_down;
+bool s_scoped;                // the eye is at the scope
+const int RIFLE = 3;
+const float ZOOM = 3;         // not certain: the original shows a small round picture in the ring
 
 bool has(int slot) { return slot == FISTS || (slot >= 2 && slot <= 9 && ol_have(KINDS[slot].carried) > 0); }
 bool thrown(int slot) { return slot == STICKS || slot == KNIFE; }
@@ -47,6 +51,7 @@ const char* key(const char* name, bool other)
 
 void take(int slot)
 {
+	s_scoped = false;
 	s_slot = slot;
 	s_item = ol_item_keep(KINDS[slot].hand);
 	s_doing = REST;
@@ -55,6 +60,8 @@ void take(int slot)
 	s_cursor = 0;
 	for (const char* s : { "FIRE_SOUND_1", "FIRE_SOUND_2", "NO_AMMO_SOUND_1", "RELOAD_SOUND", "ACTION_SOUND_1", "ACTION_SOUND_2" }) { ol_sound_load(s_item->str(s), true); }
 }
+
+int rest(void) { return s_item->num(s_scoped ? "SCOPE_REST_CHOR" : "REST_CHOR", 0); }
 
 void play(Doing doing, int chor)
 {
@@ -134,11 +141,11 @@ void pull(bool other)
 	if (s_slot == FISTS || (thrown(s_slot) && ol_have(KINDS[s_slot].carried) > 0) || s_magazine[s_slot] > 0)
 	{
 		// A stick is thrown by the animation that has the throw in it.
-		const int chor = s_slot == STICKS ? 6 : s_item->num(key("FIRE_CHOR", other), 5);
+		const int chor = s_slot == STICKS ? 6 : s_scoped ? s_item->num("SCOPE_FIRE_CHOR_1", 21) : s_item->num(key("FIRE_CHOR", other), 5);
 		play(FIRES, chor);
 		if (s_slot == FISTS || s_slot == KNIFE) { ol_sound(s_item->str(key("ACTION_SOUND", other))); }
 	}
-	else if (!thrown(s_slot)) { play(EMPTY, s_item->num(key("NO_AMMO_CHOR", other), 9)); }
+	else if (!thrown(s_slot)) { play(EMPTY, s_scoped ? s_item->num("SCOPE_NO_AMMO_CHOR_1", 22) : s_item->num(key("NO_AMMO_CHOR", other), 9)); }
 }
 
 bool can_load(void) { return s_slot != FISTS && !thrown(s_slot) && s_magazine[s_slot] < capacity() && ol_have(s_item->str("AMMO")) > 0; }
@@ -198,18 +205,25 @@ void ol_weapon_tick(const OlTrigger& in, float seconds)
 	{
 		if (step.op == CHOR_EVENT && step.value == 1) { goes_off(); }
 	}
-	const bool down = in.fire || in.other;
+	bool down = in.fire || in.other;
 	const bool fresh = down && !s_was_down;
 	s_was_down = down;
+	// With a scope the rifle's other way to fire is to look through it.
+	const char* scope = s_slot == RIFLE ? s_item->str("SCOPE_ITEM") : "";
+	if (in.other && *scope && ol_have(scope) > 0)
+	{
+		if (fresh && s_doing == REST && !s_next) { s_scoped = !s_scoped; play(REST, rest()); return; }
+		if (!in.fire) { down = false; }
+	}
 	if (s_doing != doing) { return; }
 	const bool over = c.loops ? s_time * std::max(1.f, c.fps) >= c.length : s_time >= c.seconds();
-	if (s_doing == FIRES && c.loops && over && !(s_other ? in.other : in.fire)) { play(REST, s_item->num("REST_CHOR", 0)); }
-	else if (s_doing == FIRES && c.loops && s_magazine[s_slot] <= 0) { play(REST, s_item->num("REST_CHOR", 0)); }
+	if (s_doing == FIRES && c.loops && over && !(s_other ? in.other : in.fire)) { play(REST, rest()); }
+	else if (s_doing == FIRES && c.loops && s_magazine[s_slot] <= 0) { play(REST, rest()); }
 	else if (s_doing == LOADS && fresh && s_magazine[s_slot] > 0) { pull(in.other); return; }  // a shot ends the loading
-	else if (s_doing == LOADS && !can_load() && over) { play(REST, s_item->num("REST_CHOR", 0)); }
+	else if (s_doing == LOADS && !can_load() && over) { play(REST, rest()); }
 	else if (s_doing != REST && over && !c.loops)
 	{
-		play(REST, s_item->num("REST_CHOR", 0));
+		play(REST, rest());
 		if (thrown(s_slot) && ol_have(KINDS[s_slot].carried) <= 0) { s_next = has(2) ? 2 : FISTS; }
 	}
 	if (s_next && s_doing != FIRES)
@@ -220,11 +234,13 @@ void ol_weapon_tick(const OlTrigger& in, float seconds)
 	}
 	s_change = std::max(0.f, s_change - seconds);
 	if (s_change > 0 || s_doing != REST) { return; }
-	if (in.reload && can_load()) { play(LOADS, s_item->num("RELOAD_CHOR", 8)); }
+	if (in.reload && can_load()) { s_scoped = false; play(LOADS, s_item->num("RELOAD_CHOR", 8)); }
 	// The original only clicks; here the trigger of an empty gun loads it.
-	else if (down && ol_weapon_loaded() == 0 && can_load()) { play(LOADS, s_item->num("RELOAD_CHOR", 8)); }
+	else if (down && ol_weapon_loaded() == 0 && can_load()) { s_scoped = false; play(LOADS, s_item->num("RELOAD_CHOR", 8)); }
 	else if (down && (fresh || ol_weapon_loaded() != 0)) { pull(in.other); }
 }
+
+float ol_weapon_zoom(void) { return s_item && s_scoped && !ol_me.dead ? ZOOM : 1; }
 
 bool ol_weapon_picture(const OlSprite** sprite, int* frame, float* drop)
 {
@@ -233,4 +249,16 @@ bool ol_weapon_picture(const OlSprite** sprite, int* frame, float* drop)
 	*frame = s_item->sprite->frame(s_chor, 0, s_time, true);
 	*drop = std::clamp(s_change / CHANGE, 0.f, 1.f);
 	return *frame >= 0;
+}
+
+void ol_weapon_state(OlState& s)
+{
+	int slot = s_slot;
+	s.io(slot);
+	if (slot < 1 || slot > 9) { s.ok = false; return; }
+	if (s.loading) { take(slot); }
+	for (int& m : s_magazine) { s.io(m); }
+	s.io(s_next, s_doing, s_chor, s_cursor, s_other, s_time, s_change, s_scoped);
+	if (s.loading) { s_was_down = true; }  // the press that loaded the game is no shot
+	if (s_next < 0 || s_next > 9 || s_chor < 0) { s.ok = false; s_next = s_chor = 0; }
 }

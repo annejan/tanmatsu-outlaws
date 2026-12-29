@@ -7,7 +7,9 @@
 #include "ol_hud.h"
 #include "ol_files.h"
 #include "ol_image.h"
+#include "ol_items.h"
 #include "ol_level.h"
+#include "ol_move.h"
 #include "ol_port.h"
 #include "ol_render.h"
 #include "ol_things.h"
@@ -121,6 +123,13 @@ void draw(uint8_t* out, const OlSprite* s, int frame, float x, float y, const ui
 	}
 }
 
+int darkest(const uint8_t* rgb)
+{
+	int best = 16;
+	for (int i = 16; i < 256; i++) { if (rgb[i * 3] + rgb[i * 3 + 1] + rgb[i * 3 + 2] < rgb[best * 3] + rgb[best * 3 + 1] + rgb[best * 3 + 2]) { best = i; } }
+	return best;
+}
+
 int chor_frame(const OlSprite* s, int chor) { return s && chor >= 0 && chor < int(s->chors.size()) ? s->frame(chor, 0, 0, true) : -1; }
 
 // The cards stand behind the bar, their middle at x of the original's 640.
@@ -145,6 +154,37 @@ const uint8_t* glyph(char ch, int* advance)
 	const uint8_t* g = s_font.data + s_font.glyphs + at * 16;
 	*advance = int8_t(g[4]);
 	return g;
+}
+
+// The view through the scope: the ring of the game's picture with its cross in
+// the middle and the glass almost as high as the screen, black beside it. The
+// original leaves the ring small, with the zoomed picture only in the glass:
+// on this screen that would be 50 pixels.
+void scope(uint8_t* out, const OlSprite* s, int frame)
+{
+	const OlFrame& f = s->frames[frame];
+	// In the picture of the gun; the cross is 189 above the frame's anchor.
+	const float GLASS = 51, CROSS_X = float(-f.x), CROSS_Y = float(-189 - f.y);
+	const OlCell& c = s->cells[f.cell];
+	const float r = s_h * 0.40f, k = GLASS / r, aspect = (s_w / 400.f) / (s_h / 240.f);
+	static uint8_t line[2048];
+	if (!(c.flags & 2) || !c.w) { return; }
+	const int black = darkest(ol_render_palette(ol_player.sector));
+	for (int y = 0; y < s_h; y++)
+	{
+		const int j = int(CROSS_Y + (y + 0.5f - s_h / 2) * k);
+		if (j < 0 || j >= c.h) { memset(line, 0, c.w); } else { s->row(c, j, line); }
+		uint8_t* q = out + y * s_w;
+		const float dy = y + 0.5f - s_h / 2;
+		for (int x = 0; x < s_w; x++)
+		{
+			const float dx = (x + 0.5f - s_w / 2) / aspect;
+			const int i = int(CROSS_X + dx * k);
+			const uint8_t v = i >= 0 && i < c.w ? line[i] : 0;
+			if (v >= 16) { q[x] = v; }
+			else if (dx * dx + dy * dy > r * r) { q[x] = uint8_t(black); }
+		}
+	}
 }
 
 }  // namespace
@@ -220,7 +260,9 @@ void ol_hud_draw(uint8_t* out, int sector)
 	const OlSprite* weapon;
 	int frame;
 	float drop;
-	if (ol_weapon_picture(&weapon, &frame, &drop))
+	const bool shows = ol_weapon_picture(&weapon, &frame, &drop);
+	if (shows && ol_weapon_zoom() > 1) { scope(out, weapon, frame); }
+	else if (shows)
 	{
 		// It is lit as the room, but never black.
 		const int level = std::clamp(ol_level.s[sector].ambient + 4, 10, 31);
@@ -235,6 +277,8 @@ void ol_hud_draw(uint8_t* out, int sector)
 	if (ol_me.dead) { draw(out, s_heart, 2, x, base, nullptr, shades); }
 	else if (ol_me.health >= 9.99f) { draw(out, s_heart, 0, x, base, nullptr, shades); }
 	else { draw(out, s_health, std::clamp(int(ol_me.health * 2 + 0.999f), 1, 19), x, base, nullptr, shades); }
+	const OlSprite* item = ol_items_card();
+	draw(out, item, chor_frame(item, 0), s_w / 2.f + (437 - 320) * unit, base, nullptr, shades);
 	draw(out, s_bar, 0, s_w / 2.f, float(s_h), nullptr, shades);
 	if (ol_me.message_left > 0 && !ol_me.message.empty())
 	{

@@ -13,6 +13,7 @@
 
 struct OlItem;
 struct OlObject;
+struct OlState;
 
 struct OlMe {
 	float health = 10, armour = 0;    // of 10, and of 150
@@ -23,6 +24,7 @@ struct OlMe {
 	int gold = 0, kills = 0, secrets = 0;
 	std::string message;
 	float message_left = 0;
+	bool lamp = false;                // the lantern is lit
 	bool immortal = false;            // for tests
 };
 extern OlMe ol_me;
@@ -30,6 +32,7 @@ extern OlMe ol_me;
 // What is carried.
 struct OlCarried { std::string item; int count; };
 extern std::vector<OlCarried> ol_pockets;
+void ol_me_state(OlState& s, OlMe& me, std::vector<OlCarried>& pockets);
 int  ol_have(const char* item);
 bool ol_give(const char* item, int count);     // false: nothing of it fitted
 bool ol_take(const char* item, int count);
@@ -38,6 +41,7 @@ void ol_take_use(int use_id);
 void ol_new_game(void);                        // the marshal's first pockets
 
 void ol_say(int number, int count = 0);        // a line of LOCAL.MSG
+std::string ol_message(int number, int count = 0);  // the same, only the text; "": no such line
 // place: where it hit, 0.5 to 1.5, for what the armour lets through.
 void ol_hurt(float points, float place, bool past_armour);
 
@@ -52,6 +56,7 @@ bool ol_shoot(OlPoint from, int sector, OlPoint dir, float range, float damage, 
 void ol_break_panes(const OlTrace& t);
 void ol_explode(OlPoint at, int sector, bool by_enemy, const OlObject* spare);
 OlObject* ol_effect(const char* nwx, OlPoint at, int sector);  // plays its picture once and is gone
+void ol_effects_free(void);                    // all that ol_effect() made
 void ol_drop(const char* item, OlPoint at, int sector);  // a thing to pick up
 void ol_throw_stick(OlPoint from, float yaw, float pitch, bool lit, float speed = 60, bool by_enemy = false);
 float ol_random(float from, float to);

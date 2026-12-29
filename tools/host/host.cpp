@@ -35,6 +35,8 @@
 #include "ol_game.h"
 #include "ol_inf.h"
 #include "ol_level.h"
+#include "ol_music.h"
+#include "ol_save.h"
 #include "ol_move.h"
 #include "ol_port.h"
 #include "ol_render.h"
@@ -188,6 +190,7 @@ static void act(float seconds, OlControls in, bool bot, const std::string& film,
 		ol_game_tick(now, tick);
 		in.use = in.hand.reload = false;
 		in.hand.choose = in.hand.turn = 0;
+		in.item = {};
 		if (s_wav) { static int16_t sound[2 * 735]; ol_sound_mix(sound, 735); fwrite(sound, 4, 735, s_wav); }
 		if (pictures > 0 && (i + 1) % std::max(1, n / pictures) == 0) { picture(film + "_" + std::to_string(i / std::max(1, n / pictures))); }
 	}
@@ -426,8 +429,38 @@ int main(int argc, char** argv)
 			eye();
 			status("play");
 		}
+		else if (!strcmp(cmd, "save")) { if (!ol_save_write((s_out + "/" + name).c_str(), 1)) { ol_log("not saved"); } status("save"); }
+		else if (!strcmp(cmd, "load"))
+		{
+			OlSaveInfo i;
+			const std::string path = s_out + "/" + name;
+			if (ol_save_info(path.c_str(), &i)) { ol_log("load: %s, %x, %u s, health %.2f", i.level, i.difficulty, i.seconds, i.health); }
+			if (ol_save_load(path.c_str())) { eye(); status("load"); } else { ol_log("not loaded"); }
+			if (!ol_level.player) { ol_game_level("MILL", OL_BAD); }  // a refused one leaves no level
+		}
 		else if (!strcmp(cmd, "again")) { ol_game_again(); eye(); status("again"); }
 		else if (!strcmp(cmd, "sound")) { ol_sound_open(22050); s_wav = fopen((s_out + "/" + name).c_str(), "wb"); }
+		else if (!strcmp(cmd, "music"))  // music <level's script or trk02a> <seconds> <file.raw>
+		{
+			float seconds = 1;
+			char file[32] = "music.raw";
+			sscanf(line, "%*s %*s %f %31s", &seconds, file);
+			ol_music_open(argv[1], 44100);
+			ol_music_volume(100);
+			if (!strncasecmp(name, "trk", 3)) { ol_music_track(name); } else { ol_music_script(name); }
+			FILE* f = fopen((s_out + "/" + file).c_str(), "wb");
+			for (int i = 0; i < int(seconds * 44100 / 512); i++)
+			{
+				int16_t block[1024] = {};
+				while (ol_music_work()) {}
+				ol_music_mix(block, 512);
+				if (f) { fwrite(block, 4, 512, f); }
+			}
+			if (f) { fclose(f); }
+			unsigned gaps, us;
+			ol_music_stats(&gaps, &us);
+			ol_log("music: %u gaps, %u us of work for %.0f s", gaps, us, seconds);
+		}
 		else if (!strcmp(cmd, "picture")) { picture(name); }
 		else if (!strcmp(cmd, "status")) { status("status"); }
 		else if (!strcmp(cmd, "outlaws")) { outlaws(); }
@@ -446,6 +479,7 @@ int main(int argc, char** argv)
 		}
 		else if (!strcmp(cmd, "immortal")) { ol_me.immortal = true; }
 		else if (!strcmp(cmd, "pocket")) { ol_give(name, std::max(1, atoi(line + 7 + strlen(name) + 1))); }
+		else if (!strcmp(cmd, "health")) { ol_me.health = v[0] > 0 ? v[0] : float(atof(name)); }
 		else if (!strcmp(cmd, "pockets")) { for (const OlCarried& c : ol_pockets) { printf("  %s %d\n", c.item.c_str(), c.count); } }
 		else if (!strcmp(cmd, "act") || !strcmp(cmd, "bot"))
 		{
@@ -469,6 +503,9 @@ int main(int argc, char** argv)
 				else if (!strcmp(word, "other")) { in.hand.other = true; }
 				else if (!strcmp(word, "reload")) { in.hand.reload = true; }
 				else if (!strcmp(word, "use")) { in.use = true; }
+				else if (!strcmp(word, "item+")) { in.item.turn = 1; }
+				else if (!strcmp(word, "item")) { in.item.use = true; }
+				else if (!strcmp(word, "lamp")) { in.item.lamp = true; }
 				else if (!strncmp(word, "weapon=", 7)) { in.hand.choose = atoi(word + 7); }
 				else if (!strncmp(word, "name=", 5)) { film = word + 5; }
 			}

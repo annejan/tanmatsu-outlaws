@@ -3,8 +3,9 @@
 #
 # The game's static data without start values goes to PSRAM: the engine's
 # lists of wall segments alone are 350 KB. In internal RAM stay the picture
-# (ol_video, 96 KB), the voices of the mixer and what the tasks of port/ share. A small table that a
-# drawing loop reads for each pixel is marked OL_FAST in its file.
+# (ol_video, 96 KB), the voices of the mixer, the counters of the
+# music and what the tasks of port/ share. A small table that a drawing loop
+# reads for each pixel is marked OL_FAST in its file.
 
 [scheme:ol_extram_bss]
 entries:
@@ -17,6 +18,7 @@ entries:
     if ESP_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
         * (ol_extram_bss)
         ol_input (default)
+        ol_music (default)
         ol_sound (default)
         ol_sound_out (default)
         ol_tanmatsu (default)

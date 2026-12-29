@@ -9,6 +9,7 @@
 #include "ol_inf.h"
 #include "ol_files.h"
 #include "ol_level.h"
+#include "ol_state.h"
 
 #include <algorithm>
 #include <ctype.h>
@@ -849,4 +850,18 @@ bool ol_inf_info(int n, OlInfInfo* out)
 	const Elevator& e = s_elevators[n];
 	*out = { e.name.c_str(), KIND_NAMES[e.kind], e.sectors[0], e.stop, int(e.stops.size()), e.at, e.goal >= 0, e.item >= 0 };
 	return true;
+}
+
+void ol_inf_state(OlState& s)
+{
+	if (!s.same(s_elevators.size()) || !s.same(s_triggers.size())) { return; }
+	s.io(s_tick);
+	for (Elevator& e : s_elevators)
+	{
+		s.io(e.at, e.wait, e.stop, e.goal, e.started, e.waiting, e.dead, e.master);
+		const int n = int(e.stops.size());
+		if (e.stop < 0 || e.goal < -1 || (n && (e.stop >= n || e.goal >= n))) { s.ok = false; e.stop = 0; e.goal = -1; return; }
+		if (s.loading && e.goal >= 0) { sound(e, 2, true); }  // it is on its way
+	}
+	for (Trigger& t : s_triggers) { s.io(t.armed); }
 }

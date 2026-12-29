@@ -41,3 +41,10 @@ path = ["LICENSE"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
 SPDX-License-Identifier = "GPL-2.0-only"
+
+# Ogg Vorbis decoder of Sean Barrett, from github.com/nothings/stb, unchanged.
+[[annotations]]
+path = "components/outlaws/stb/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2017 Sean Barrett"
+SPDX-License-Identifier = "MIT"

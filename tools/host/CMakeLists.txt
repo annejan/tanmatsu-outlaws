@@ -6,7 +6,7 @@
 #   cmake -S tools/host -B build/host && cmake --build build/host
 #   build/host/outlaws <folder with the LABs> <script> [output folder]
 cmake_minimum_required(VERSION 3.16)
-project(outlaws_host CXX)
+project(outlaws_host C CXX)
 option(SANITIZE "Build with the address and undefined behaviour sanitizers" OFF)
 
 set(GAME ${CMAKE_CURRENT_LIST_DIR}/../../components/outlaws)
@@ -14,12 +14,14 @@ set(TFE ${CMAKE_CURRENT_LIST_DIR}/../../components/tfe/TheForceEngine/TheForceEn
 include(${GAME}/sources.cmake)
 list(TRANSFORM TFE_SOURCES PREPEND ${TFE}/)
 list(TRANSFORM OL_SOURCES PREPEND ${GAME}/)
-add_executable(outlaws host.cpp ${OL_SOURCES} ${TFE_SOURCES})
+list(TRANSFORM OL_C_SOURCES PREPEND ${GAME}/)
+set_property(SOURCE ${OL_C_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -w)
+set_property(SOURCE ${OL_C_SOURCES} APPEND PROPERTY COMPILE_DEFINITIONS STB_VORBIS_NO_PULLDATA_API STB_VORBIS_NO_STDIO)
+add_executable(outlaws host.cpp ${OL_SOURCES} ${OL_C_SOURCES} ${TFE_SOURCES})
 target_include_directories(outlaws PRIVATE ${GAME}/shim ${GAME} ${TFE})
 target_compile_definitions(outlaws PRIVATE NDEBUG)
-target_compile_options(outlaws PRIVATE -g -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off -std=gnu++17
-    -ffunction-sections -fdata-sections
-    -include ${GAME}/shim/int32_is_int.h)
+target_compile_options(outlaws PRIVATE -g -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off -ffunction-sections -fdata-sections
+    $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17> $<$<COMPILE_LANGUAGE:CXX>:-include$<SEMICOLON>${GAME}/shim/int32_is_int.h>)
 # Most of the engine's functions are not called; what they call is not here.
 target_link_options(outlaws PRIVATE -Wl,--gc-sections)
 set_property(SOURCE ${TFE_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -w -U__linux__)
@@ -34,11 +36,10 @@ endif()
 set(MANAGED ${CMAKE_CURRENT_LIST_DIR}/../../managed_components)
 set(KIT ${CMAKE_CURRENT_LIST_DIR}/../../port-kit/components)
 if(EXISTS ${MANAGED}/badgeteam__badge-bsp)
-    enable_language(C)
     find_package(Threads REQUIRED)
     set(PORT_C ${GAME}/port/ol_input.c ${GAME}/port/ol_sound_out.c ${GAME}/port/ol_video.c ${KIT}/tpk_menu/src/tpk_menu.c
         ${KIT}/tpk_menu/src/tpk_menu_draw.c ${KIT}/tpk_menu/src/tpk_menu_font.c)
-    add_executable(badge_test badge/badge_test.cpp ${GAME}/port/ol_app.cpp ${PORT_C} ${OL_SOURCES} ${TFE_SOURCES})
+    add_executable(badge_test badge/badge_test.cpp ${GAME}/port/ol_app.cpp ${PORT_C} ${OL_SOURCES} ${OL_C_SOURCES} ${TFE_SOURCES})
     target_include_directories(badge_test PRIVATE badge/stubs ${GAME}/shim ${GAME} ${GAME}/port ${TFE}
         ${MANAGED}/badgeteam__badge-bsp ${MANAGED}/badgeteam__hid-host/include
         ${KIT}/tpk_menu/include ${KIT}/tpk_menu/src ${KIT}/tpk_badge_hid/include ${KIT}/tpk_audio/include ${KIT}/tpk_display/include)

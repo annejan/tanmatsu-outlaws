@@ -23,4 +23,5 @@ int  ol_weapon_slot(void);
 int  ol_weapon_loaded(void);                 // -1: it needs no rounds
 int  ol_weapon_reserve(void);
 // What to draw: false for nothing. drop: how far it is lowered, 0 to 1.
+float ol_weapon_zoom(void);                  // over 1: the eye is at the rifle's scope
 bool ol_weapon_picture(const OlSprite** sprite, int* frame, float* drop);

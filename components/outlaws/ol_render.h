@@ -15,6 +15,8 @@ void ol_render_size(int width, int height, float pixel_aspect);
 void ol_render_get_size(int* width, int* height);
 // After ol_level_load().
 void ol_render_level(void);
+void ol_render_zoom(float zoom);     // 1: as the eye sees it; after ol_render_size()
+void ol_render_lamp(int flicker);    // a light at the camera, 1 (bright) to 4; below 0: none
 void ol_render(uint8_t* pixels, const OlCamera& camera);
 const uint8_t* ol_render_palette(int sector);  // 256 times r, g, b
 // For what is drawn over the picture: the colours of a light level, 0 to 31,

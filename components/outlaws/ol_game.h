@@ -6,6 +6,7 @@
 #pragma once
 #include <stdint.h>
 
+#include "ol_items.h"
 #include "ol_move.h"
 #include "ol_render.h"
 #include "ol_weapon.h"
@@ -16,6 +17,7 @@ struct OlControls {
 	bool centre;       // look straight ahead again
 	bool use;          // went down since the last tick
 	OlTrigger hand;
+	OlItemKeys item;
 };
 
 struct OlLevelName { const char* file; const char* title; };
@@ -32,6 +34,7 @@ enum OlGameState { OL_PLAYS, OL_DEAD, OL_DONE };
 void ol_game_note(const char* text);  // a line over the picture, for now
 OlGameState ol_game_state(void);  // DEAD and DONE: after the last picture of it had its time
 void ol_game_free(void);
+float ol_game_seconds(void);      // played since the first level
 // Put the player on the floor at or below y.
 void ol_game_stand(float x, float z, float yaw, float y);
 void ol_game_tick(const OlControls& in, float seconds);

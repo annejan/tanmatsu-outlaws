@@ -9,6 +9,7 @@
 #include "ol_level.h"
 #include "ol_move.h"
 #include "ol_sound.h"
+#include "ol_state.h"
 #include "ol_things.h"
 
 #include <algorithm>
@@ -616,4 +617,25 @@ bool ol_enemy_info(int n, OlEnemyInfo* out)
 	const Enemy& e = s_enemies[n];
 	*out = { e.o->item->name.c_str(), STATES[e.state], e.o->x, e.o->y, e.o->z, e.o->yaw, e.health, e.confidence, e.panic, e.o->sector, e.shots, e.hits };
 	return true;
+}
+
+void ol_enemies_state(OlState& s)
+{
+	if (!s.same(s_enemies.size())) { return; }
+	s.io(s_boss_down, s_talk);
+	for (Enemy& e : s_enemies)
+	{
+		int object = ol_object_index(e.o);
+		s.io(object);
+		if (!s.in(object, ol_level.objects.size())) { return; }
+		if (s.loading && ol_level.objects[object]->item != e.kind->item) { s.ok = false; return; }
+		e.o = ol_level.objects[object];
+		e.body.self = e.o;
+		s.io(e.body.x, e.body.y, e.body.z, e.body.vy, e.body.sector, e.body.on_ground);
+		s.io(e.state, e.after, e.health, e.confidence, e.panic, e.look, e.wait, e.shoot, e.taunt, e.unseen, e.seen_for, e.stuck, e.limit);
+		s.io(e.target.x, e.target.y, e.target.z, e.goal_x, e.goal_z, e.last_yaw);
+		s.io(e.sees, e.sees_legs, e.runs, e.dropped, e.drops_later, e.moving_shot, e.floor, e.rest);
+		s.io(e.cursor, e.bursts, e.hits_taken, e.shots, e.hits);
+		if (!s.in(e.body.sector, ol_level.s.size()) || !s.in(e.state, DEAD + 1) || !s.in(e.after, DEAD + 1)) { return; }
+	}
 }

@@ -13,6 +13,7 @@
 #include "ol_move.h"
 #include "ol_port.h"
 #include "ol_sound.h"
+#include "ol_state.h"
 #include "ol_weapon.h"
 
 #include <algorithm>
@@ -314,9 +315,9 @@ void ol_new_game(void)
 	ol_me.gold_flash = 0;
 }
 
-void ol_say(int number, int count)
+std::string ol_message(int number, int count)
 {
-	if (number < 0) { return; }
+	if (number < 0) { return ""; }
 	if (s_messages.empty())
 	{
 		size_t size = 0;
@@ -329,17 +330,22 @@ void ol_say(int number, int count)
 	for (size_t at = 0; (at = s_messages.find('\n', at)) != std::string::npos;)
 	{
 		at = s_messages.find_first_not_of(" \t", at + 1);
-		if (at == std::string::npos) { return; }
+		if (at == std::string::npos) { return ""; }
 		if (s_messages.compare(at, start.size(), start) || isdigit((unsigned char)s_messages[at + start.size()])) { continue; }
 		const size_t from = s_messages.find('"', at), to = from == std::string::npos ? from : s_messages.find('"', from + 1);
 		if (to == std::string::npos || s_messages.find('\n', at) < from) { continue; }
 		std::string text = s_messages.substr(from + 1, to - from - 1);
 		const size_t d = text.find("%d");
 		if (d != std::string::npos) { text.replace(d, 2, std::to_string(count)); }
-		ol_me.message = text;
-		ol_me.message_left = 3;
-		return;
+		return text;
 	}
+	return "";
+}
+
+void ol_say(int number, int count)
+{
+	const std::string text = ol_message(number, count);
+	if (!text.empty()) { ol_me.message = text; ol_me.message_left = 3; }
 }
 
 void ol_hurt(float points, float place, bool past_armour)
@@ -695,4 +701,39 @@ void ol_things_tick(float seconds)
 		ol_object_delete(p.object);
 		s_pickups.erase(s_pickups.begin() + i--);
 	}
+}
+
+void ol_effects_free(void)
+{
+	for (Effect& e : s_effects) { ol_object_delete(e.object); }
+	s_effects.clear();
+}
+
+static void object_state(OlState& s, OlObject*& o)
+{
+	int at = s.loading ? 0 : ol_object_index(o);
+	s.io(at);
+	o = s.in(at, ol_level.objects.size()) ? ol_level.objects[at] : nullptr;
+}
+
+void ol_me_state(OlState& s, OlMe& me, std::vector<OlCarried>& pockets)
+{
+	s.io(me.health, me.armour, me.badge, me.dead, me.dead_for, me.gold, me.kills, me.secrets, me.lamp);
+	if (s.loading) { me.message.clear(); me.message_left = me.red = me.gold_flash = 0; me.immortal = false; }
+	const size_t n = s.count(pockets.size(), 200);
+	if (s.loading) { pockets.assign(n, { "", 0 }); }
+	for (OlCarried& c : pockets) { s.io(c.item); s.io(c.count); }
+}
+
+void ol_things_state(OlState& s)
+{
+	s.io(s_seed, s_floor_hurt, s_shriek, s_grunt, s_top_y, s_was_on_ground);
+	const size_t pickups = s.count(s_pickups.size()), props = s.count(s_props.size()), sticks = s.count(s_sticks.size());
+	if (!s.same(s_generators.size())) { return; }
+	if (s.loading) { s_pickups.assign(pickups, {}); s_props.assign(props, {}); s_sticks.assign(sticks, {}); }
+	for (Pickup& p : s_pickups) { object_state(s, p.object); s.io(p.wait_clear); }
+	for (Prop& p : s_props) { object_state(s, p.object); s.io(p.radius, p.height, p.hangs, p.by_shot, p.next_step, p.active); }
+	for (Stick& p : s_sticks) { object_state(s, p.object); s.io(p.left, p.flies, p.by_enemy, p.vx, p.vy, p.vz); }
+	for (Generator& g : s_generators) { s.io(g.wait); }
+	if (!s.ok && s.loading) { s_pickups.clear(); s_props.clear(); s_sticks.clear(); }
 }

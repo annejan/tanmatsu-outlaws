@@ -17,7 +17,7 @@ set(engine_srcs ${OL_SOURCES} port/ol_app.cpp)
 set(platform_srcs port/ol_input.c port/ol_sound_out.c port/ol_tanmatsu.c port/ol_video.c)
 
 idf_component_register(
-    SRCS ${tfe_srcs} ${engine_srcs} ${platform_srcs}
+    SRCS ${tfe_srcs} ${engine_srcs} ${platform_srcs} ${OL_C_SOURCES}
     INCLUDE_DIRS port
     PRIV_INCLUDE_DIRS shim . ${TFE}
     REQUIRES tpk_menu
@@ -36,6 +36,10 @@ set_property(SOURCE ${tfe_srcs} ${engine_srcs} APPEND PROPERTY COMPILE_OPTIONS
 set_property(SOURCE ${tfe_srcs} APPEND PROPERTY COMPILE_OPTIONS -w -ffunction-sections -fdata-sections)
 set_property(SOURCE ${tfe_srcs} ${engine_srcs} APPEND PROPERTY COMPILE_DEFINITIONS NDEBUG)
 set_property(SOURCE ${platform_srcs} APPEND PROPERTY COMPILE_OPTIONS -O2)
+
+# Its own file access is not used: the game gives it the pieces.
+set_property(SOURCE ${OL_C_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -w -O2 -fno-math-errno)
+set_property(SOURCE ${OL_C_SOURCES} APPEND PROPERTY COMPILE_DEFINITIONS STB_VORBIS_NO_PULLDATA_API STB_VORBIS_NO_STDIO)
 
 if(OL_TEST)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE LOG_LOCAL_LEVEL=ESP_LOG_INFO)
