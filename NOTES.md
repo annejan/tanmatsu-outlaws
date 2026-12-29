@@ -231,4 +231,5 @@ shows the hideout for that many seconds and writes `startcheck-done.txt`.
 ## The release build on the badge, 2026-12-29
 
 - Start check of ba88e99 (0.1.0): first level loaded in 1,710 ms, 398 pictures in 8 s, 22.8 MB of PSRAM free, back to the launcher.
-- Then the owner played it by hand in a train, with the badge's keys: "Outlaws worked perfectly". They were asked to try saving, "Go on" and another level, and did not say which of these they did.
+- Then the owner played it by hand in a train, with the badge's keys: "Outlaws worked perfectly". They were asked to try saving, "Go on" and another level, and said first that they had not saved. Then they tried saving, loading and "Go on" after the power button: "all tested :-)". On the card: `save1.ols` and a later `save0.ols` of HIDEOUT, both format 2, and the save of the test build as `save0-other.ols`, as designed.
+- The files on the card are dated one hour early (UTC): the app sets no time zone. For the next version.
