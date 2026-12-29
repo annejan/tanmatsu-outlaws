@@ -9,6 +9,8 @@
 #include <stdarg.h>
 #include <stdio.h>
 
+#include "ol_port.h"
+
 namespace TFE_RenderBackend { bool getWidescreen() { return true; } }
 namespace TFE_Jedi {
 	void getSkyParallax(fixed16_16* x, fixed16_16* y) { *x = *y = FIXED(1024); }
@@ -19,11 +21,11 @@ namespace TFE_System {
 	{
 		static int lines;
 		if (lines++ > 50) { return; }
-		printf("%s: ", tag);
+		char line[256];
 		va_list args;
 		va_start(args, text);
-		vprintf(text, args);
+		vsnprintf(line, sizeof(line), text, args);
 		va_end(args);
-		printf("\n");
+		ol_log("%s: %s", tag, line);
 	}
 }

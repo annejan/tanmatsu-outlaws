@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "ol_level.h"
+#include "ol_port.h"
 #include "ol_render.h"
 
 namespace TFE_Jedi { namespace RClassic_Float {
@@ -40,9 +41,10 @@ using namespace TFE_Jedi;
 using namespace TFE_Jedi::RClassic_Float;
 
 OlRenderStats ol_render_stats;
+OlRenderTime ol_render_time;
 int ol_render_clear = -1;
 
-static const int MAX_DEPTH = 40, MAX_VISITS = 6000, MAX_COLUMNS = 800, MAX_ROWS = 480;
+static const int MAX_DEPTH = 40, MAX_VISITS = 6000, MAX_COLUMNS = 400, MAX_ROWS = 240;
 
 // What the renderer keeps for a sector: the walls as the engine sees them.
 struct View {
@@ -58,6 +60,8 @@ static std::vector<View> s_views;
 static std::vector<int16_t> s_arena;
 static size_t s_arena_at;
 static uint8_t s_cmaps[8][32 * 256];
+static OL_FAST uint8_t s_cmap[32 * 256];  // a copy of the one at the camera
+static int s_cmap_is = -1;
 static uint8_t s_palettes[8][768];
 static uint8_t s_shade[8][16][256];  // a shade over a colour, for each palette
 static uint8_t (*s_shades)[256];
@@ -68,14 +72,17 @@ static float s_depth[MAX_DEPTH + 1][MAX_COLUMNS];
 
 // ---------------------------------------------------------------------------
 
-void ol_render_size(int width, int height)
+void ol_render_size(int width, int height, float pixel_aspect)
 {
+	width = std::min(width, MAX_COLUMNS);
+	height = std::min(height, MAX_ROWS);
 	s_width = width;
 	s_height = height;
 	s_maxWallCount = s_maxDepthCount = 0xffff;
 	s_maxSegCount = MAX_SEG_EXT;
 	setupScreenParameters(width, height, 0, 0);
 	setupProjectionParameters(f32(width / 2), width / 2, height / 2);
+	s_rcfltState.focalLenAspect = s_rcfltState.focalLength / pixel_aspect;
 	setWidthFraction(1.0f);
 	computeCameraTransform(nullptr, 1, 0, 0, 0, 0);
 	s_worldAmbient = MAX_LIGHT_LEVEL;  // no light at the camera
@@ -101,6 +108,7 @@ static int nearest(const uint8_t* palette, int r, int g, int b)
 
 void ol_render_level(void)
 {
+	s_cmap_is = -1;
 	s_views.clear();
 	s_views.resize(ol_level.s.size());
 	for (size_t i = 0; i < ol_level.s.size(); i++)
@@ -126,7 +134,7 @@ void ol_render_level(void)
 	for (size_t i = 0; i < 8 && i < ol_level.palettes.size(); i++)
 	{
 		OlPcx p;
-		if (!ol_pcx_load((ol_level.palettes[i] + ".PCX").c_str(), p)) { printf("palette %s: not loaded\n", ol_level.palettes[i].c_str()); continue; }
+		if (!ol_pcx_load((ol_level.palettes[i] + ".PCX").c_str(), p)) { ol_log("palette %s: not loaded", ol_level.palettes[i].c_str()); continue; }
 		memcpy(s_palettes[i], p.palette, 768);
 		for (int k = 1; k < 16; k++)
 		{
@@ -143,7 +151,7 @@ void ol_render_level(void)
 	{
 		OlPcx p;
 		const bool ok = ol_pcx_load((ol_level.cmaps[i] + ".PCX").c_str(), p) && p.w == 256 && p.h >= 32;
-		if (!ok) { printf("colour map %s: not loaded\n", ol_level.cmaps[i].c_str()); }
+		if (!ok) { ol_log("colour map %s: not loaded", ol_level.cmaps[i].c_str()); }
 		// The brightest is the first row of the picture and the last light level.
 		for (int l = 0; l < 32; l++) { for (int c = 0; c < 256; c++) { s_cmaps[i][l * 256 + c] = ok ? p.px[(31 - l) * 256 + c] : c; } }
 	}
@@ -161,7 +169,7 @@ static inline int row_of(float y) { return y <= 0 ? 0 : y >= s_height ? s_height
 static const OlTexture* texture(int i) { return i >= 0 && ol_textures[i].image >= 0 ? &ol_textures[i] : nullptr; }
 static bool placeholder(int i) { return i < 0 || ol_textures[i].placeholder; }
 
-static uint8_t s_identity[256];
+static OL_FAST uint8_t s_identity[256];
 
 // One column of a wall. v: the texel at the middle of row y0; it falls by dv a row.
 static void column(const OlImage& im, int u, float v, float dv, int x, int y0, int y1, const uint8_t* light, bool see_through)
@@ -206,6 +214,9 @@ static void sky(const OlPlane& p, const Window& w)
 	}
 }
 
+// To 16.16; a step of more than half the range means nothing anyway.
+static inline uint32_t fixed(float f) { return uint32_t(int32_t(std::clamp(f, -32767.f, 32767.f) * 65536)); }
+
 // A floor or a ceiling, level or sloped, in the rows of `w`. For a plane,
 // 1/z is linear on the screen; u and v are linear in z along a ray.
 static void flat(const OlPlane& p, const Window& w)
@@ -224,6 +235,7 @@ static void flat(const OlPlane& p, const Window& w)
 	float u0 = (p.ux * s_camera.x + p.uz * s_camera.z + p.u0) * im.su, v0 = (p.vx * s_camera.x + p.vz * s_camera.z + p.v0) * im.sv;
 	u0 -= floorf(u0 / size_u) * size_u;
 	v0 -= floorf(v0 / size_v) * size_v;
+	const float per_u = 1 / size_u, per_v = 1 / size_v;
 	const uint32_t mask_u = (1u << im.log_w) - 1, mask_v = (1u << im.log_h) - 1;
 	const float rh = fabsf(height) < 0.01f ? (height < 0 ? -100.f : 100.f) : 1 / height;
 
@@ -241,9 +253,10 @@ static void flat(const OlPlane& p, const Window& w)
 			const int n = std::min(block, x1 - x);
 			const float z1 = p.sloped ? depth(x + n) : z;
 			const float un = coord(ur, uf, u0, x + n, z1), vn = coord(vr, vf, v0, x + n, z1);
-			const float rn = 65536.f / n;
-			uint32_t ui = uint32_t(int64_t(u * 65536)), vi = uint32_t(int64_t(v * 65536));
-			const uint32_t du = uint32_t(int64_t((un - u) * rn)), dv = uint32_t(int64_t((vn - v) * rn));
+			// 16.16 in 32 bits: the chip has no instruction for more. Whole
+			// pictures are taken off first, so that it fits.
+			uint32_t ui = fixed(u - floorf(u * per_u) * size_u), vi = fixed(v - floorf(v * per_v) * size_v);
+			const uint32_t du = fixed((un - u) / n), dv = fixed((vn - v) / n);
 			const uint8_t* light = computeLighting(z, 0);
 			if (!light) { light = s_identity; }
 			for (int i = 0; i < n; i++, ui += du, vi += dv)
@@ -258,7 +271,7 @@ static void flat(const OlPlane& p, const Window& w)
 	};
 	// Columns to rows: a row opens where a column first has it and is drawn
 	// where a column no longer has it.
-	static int16_t start[MAX_ROWS];
+	static OL_FAST int16_t start[MAX_ROWS];
 	int t1 = 0, b1 = 0;
 	for (int x = w.x0; x <= w.x1 + 1; x++)
 	{
@@ -303,6 +316,8 @@ struct Band { Edge anchor; const OlPart* part; const OlTexture* tex; };
 
 static void sprites(const OlSector& s, const Window& win, const float* depth);
 
+static int cmap_of(const OlSector& s) { return s.cmap >= 0 && s.cmap < 8 ? s.cmap : 0; }
+
 static void draw(int index, const Window& win, int depth_level, float near_z)
 {
 	if (depth_level >= MAX_DEPTH || ol_render_stats.sectors >= MAX_VISITS) { return; }
@@ -323,13 +338,16 @@ static void draw(int index, const Window& win, int depth_level, float near_z)
 			view.v[i].x = x * s_cos - z * s_sin;
 			view.v[i].z = x * s_sin + z * s_cos;
 		}
+		const uint32_t from = ol_clock();
 		view.first = s_nextWall;
 		for (WallCached& w : view.cached) { wall_process(&w); }
 		view.count = s_nextWall - view.first;
+		ol_render_time.clip += ol_clock() - from;
 	}
 
 	auto set_light = [&]() {
-		s_colorMap = s_cmaps[s.cmap >= 0 && s.cmap < 8 ? s.cmap : 0];
+		const int cmap = cmap_of(s);
+		s_colorMap = cmap == s_cmap_is ? s_cmap : s_cmaps[cmap];
 		s_sectorAmbient = std::clamp(s.ambient, 0, MAX_LIGHT_LEVEL);
 		s_scaledAmbient = (s_sectorAmbient >> 1) + (s_sectorAmbient >> 2) + (s_sectorAmbient >> 3);
 	};
@@ -339,10 +357,12 @@ static void draw(int index, const Window& win, int depth_level, float near_z)
 	s_windowMaxX_Pixels = win.x1;
 	s_rcfltState.windowMinZ = near_z;
 	RWallSegmentFloat* segs = &s_rcfltState.wallSegListDst[first_out];
+	const uint32_t sort_from = ol_clock();
 	const int count = view.count ? wall_mergeSort(segs, s_maxSegCount - first_out, view.first, view.count) : 0;
 	s_curWallSeg += count;
 	std::sort(segs, segs + count, [](const RWallSegmentFloat& a, const RWallSegmentFloat& b) { return a.wallX0 < b.wallX0; });
 	ol_render_stats.segments += count;
+	ol_render_time.clip += ol_clock() - sort_from;
 
 	// Where no wall stands, the ceiling meets the floor at the horizon.
 	Window ceil = window_new(win.x0, win.x1), floor = window_new(win.x0, win.x1);
@@ -361,6 +381,7 @@ static void draw(int index, const Window& win, int depth_level, float near_z)
 	const float fy = s_rcfltState.focalLenAspect, mid_y = s_rcfltState.projOffsetY;
 	const bool no_walls = s.flags & SF_NO_WALLS;
 
+	const uint32_t walls_from = ol_clock();
 	for (int i = 0; i < count; i++)
 	{
 		RWallSegmentFloat* seg = &segs[i];
@@ -479,9 +500,16 @@ static void draw(int index, const Window& win, int depth_level, float near_z)
 		}
 	}
 
+	ol_render_time.walls += ol_clock() - walls_from;
+
 	auto surface = [&](OlPlane& p, Window region, bool is_floor) {
 		if (!window_trim(region)) { return; }
-		if (s.flags & (is_floor ? SF_SKY_FLOOR : SF_SKY)) { sky(p, region); return; }
+		if (s.flags & (is_floor ? SF_SKY_FLOOR : SF_SKY)) {
+			const uint32_t from = ol_clock();
+			sky(p, region);
+			ol_render_time.sky += ol_clock() - from;
+			return;
+		}
 		const int through = is_floor ? s.below() : s.above();
 		if (through >= 0 && !((s.flags | ol_level.s[through].flags) & SF_WATER))
 		{
@@ -490,7 +518,9 @@ static void draw(int index, const Window& win, int depth_level, float near_z)
 			set_light();
 			return;
 		}
+		const uint32_t from = ol_clock();
 		flat(p, region);
+		ol_render_time.flats += ol_clock() - from;
 	};
 	surface(s.ceil, ceil, false);
 	surface(s.floor, floor, true);
@@ -540,7 +570,9 @@ static void draw(int index, const Window& win, int depth_level, float near_z)
 	}
 	openings.resize(first_opening);
 
+	const uint32_t sprites_from = ol_clock();
 	sprites(s, win, depth);
+	ol_render_time.sprites += ol_clock() - sprites_from;
 	s_curWallSeg = first_out;
 	s_arena_at = arena;
 }
@@ -581,7 +613,7 @@ static void sprites(const OlSector& s, const Window& win, const float* depth)
 		const uint8_t* light = computeLighting(z, 0);
 		if (!light) { light = s_identity; }
 		const int r0 = row_of(up), r1 = row_of(down);
-		static uint8_t pixels[1024];
+		static OL_FAST uint8_t pixels[1024];
 		int have = -1;
 		bool seen = false;
 		for (int x = x0; x <= x1; x++)
@@ -612,6 +644,8 @@ static void sprites(const OlSector& s, const Window& win, const float* depth)
 void ol_render(uint8_t* pixels, const OlCamera& camera)
 {
 	ol_render_stats = {};
+	ol_render_time = {};
+	const uint32_t from = ol_clock();
 	if (camera.sector < 0) { return; }
 	for (int i = 0; i < 256; i++) { s_identity[i] = i; }
 	s_camera = camera;
@@ -620,6 +654,8 @@ void ol_render(uint8_t* pixels, const OlCamera& camera)
 	s_cos = cosf(camera.yaw * PI / 180);
 	computeCameraTransform(nullptr, camera.pitch / 360 * 16384, camera.yaw / 360 * 16384, camera.x, camera.y, camera.z);
 	const int palette = ol_level.s[camera.sector].palette;
+	const int cmap = cmap_of(ol_level.s[camera.sector]);
+	if (cmap != s_cmap_is) { memcpy(s_cmap, s_cmaps[cmap], sizeof(s_cmap)); s_cmap_is = cmap; }
 	s_shades = s_shade[palette >= 0 && palette < 8 ? palette : 0];
 	if (ol_render_clear >= 0) { memset(pixels, ol_render_clear, size_t(s_width) * s_height); }
 	s_drawFrame++;
@@ -628,4 +664,5 @@ void ol_render(uint8_t* pixels, const OlCamera& camera)
 	Window all = window_new(0, s_width - 1);
 	for (int x = 0; x < s_width; x++) { all.top[x] = 0; all.bot[x] = s_height; }
 	draw(camera.sector, all, 0, 0);
+	ol_render_time.all = ol_clock() - from;
 }

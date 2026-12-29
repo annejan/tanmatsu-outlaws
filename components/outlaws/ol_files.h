@@ -1,16 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
 // SPDX-License-Identifier: MIT
 //
-// The game's LAB archives, read as one folder: a later patch wins.
+// The game's LAB archives, read as one folder: a later patch wins. In front of
+// them all is tanmatsu.lab, which tools/pack.py makes of what a player needs.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 #include <string>
 
-bool ol_files_open(const char* folder);  // false: no outlaws.lab there
+bool ol_files_open(const char* folder);  // false: neither outlaws.lab nor tanmatsu.lab there
 bool ol_file_exists(const char* name);
 // The whole file in new memory with a zero after it; free() it. Null: not there.
 uint8_t* ol_file_load(const char* name, size_t* size);
+// Bytes and time of the reads since the last call.
+void ol_files_stats(unsigned* kilobytes, unsigned* milliseconds);
 
 // Lines and words of a text file. A # starts a comment.
 struct OlText {

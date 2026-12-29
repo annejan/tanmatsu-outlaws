@@ -47,8 +47,8 @@ void ol_bounds_update(int sector)
 		s.min_x = std::min(s.min_x, p.x); s.max_x = std::max(s.max_x, p.x);
 		s.min_z = std::min(s.min_z, p.z); s.max_z = std::max(s.max_z, p.z);
 	}
-	double sum = 0;
-	for (const OlWall& l : s.w) { sum += double(s.v[l.v2].x - s.v[l.v1].x) * (s.v[l.v2].z + s.v[l.v1].z); }
+	float sum = 0;
+	for (const OlWall& l : s.w) { sum += (s.v[l.v2].x - s.v[l.v1].x) * (s.v[l.v2].z + s.v[l.v1].z - 2 * s.min_z); }
 	s.clockwise = sum > 0;
 }
 

@@ -5,6 +5,7 @@
 // The formats are from OutlawsVR (OutlawsFormats.cpp); the storage is ours.
 #include "ol_image.h"
 #include "ol_files.h"
+#include "ol_port.h"
 
 #include <algorithm>
 #include <math.h>
@@ -125,7 +126,7 @@ int ol_texture_load(const char* name)
 		}
 	}
 	else { t.image = image_load(name); }
-	if (t.image < 0) { printf("texture %s: not loaded\n", name); }
+	if (t.image < 0) { ol_log("texture %s: not loaded", name); }
 	ol_textures.push_back(t);
 	return int(ol_textures.size() - 1);
 }
@@ -236,7 +237,7 @@ OlSprite* ol_sprite_load(const char* name)
 	}
 	if (!ok)
 	{
-		printf("sprite %s: damaged\n", name);
+		ol_log("sprite %s: damaged", name);
 		free(d);
 		delete s;
 		return nullptr;

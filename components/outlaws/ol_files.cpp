@@ -4,8 +4,11 @@
 // LAB: "LABN", version, number of files, size of the names; for each file the
 // offset of its name, the offset and size of its data and a type; the names.
 #include "ol_files.h"
+#include "ol_port.h"
 
 #include <algorithm>
+#include <fcntl.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +16,7 @@
 #include <vector>
 
 // The first archive that has a file wins.
-static const char* const s_order[] = { "olpatch4", "olpatch3", "olpatch2", "olpatch1", "olobj", "oltex",
+static const char* const s_order[] = { "tanmatsu", "olpatch4", "olpatch3", "olpatch2", "olpatch1", "olobj", "oltex",
 	                                   "olweap",   "olgeo",    "outlaws",  "olsfx",    "oltaunt" };
 
 struct Entry {
@@ -22,7 +25,8 @@ struct Entry {
 	int lab;
 };
 static std::vector<Entry> s_entries;
-static FILE* s_labs[sizeof(s_order) / sizeof(*s_order)];
+static uint64_t s_read, s_read_us;
+static int s_labs[sizeof(s_order) / sizeof(*s_order)];
 
 std::string ol_upper(const char* text)
 {
@@ -31,21 +35,37 @@ std::string ol_upper(const char* text)
 	return out;
 }
 
+static bool get(int file, void* to, size_t size)
+{
+	const uint64_t from = ol_time_us();
+	uint8_t* at = (uint8_t*)to;
+	for (size_t left = size; left;)
+	{
+		const ssize_t n = read(file, at, left);
+		if (n <= 0) { return false; }
+		at += n;
+		left -= size_t(n);
+	}
+	s_read += size;
+	s_read_us += ol_time_us() - from;
+	return true;
+}
+
 static bool open_lab(const std::string& path, int lab)
 {
-	FILE* file = fopen(path.c_str(), "rb");
-	if (!file) { return false; }
+	const int file = open(path.c_str(), O_RDONLY);
+	if (file < 0) { return false; }
 	uint32_t head[4];
-	if (fread(head, 4, 4, file) != 4 || memcmp(head, "LABN", 4) || head[2] > 20000 || head[3] > 1000000)
+	if (!get(file, head, 16) || memcmp(head, "LABN", 4) || head[2] > 20000 || head[3] > 1000000)
 	{
-		fclose(file);
+		close(file);
 		return false;
 	}
 	std::vector<uint32_t> table(head[2] * 4);
 	std::vector<char> names(head[3] + 1);
-	if (fread(table.data(), 16, head[2], file) != head[2] || fread(names.data(), 1, head[3], file) != head[3])
+	if (!get(file, table.data(), table.size() * 4) || !get(file, names.data(), head[3]))
 	{
-		fclose(file);
+		close(file);
 		return false;
 	}
 	for (uint32_t i = 0; i < head[2]; i++)
@@ -63,7 +83,7 @@ bool ol_files_open(const char* folder)
 	for (int i = 0; i < int(sizeof(s_order) / sizeof(*s_order)); i++)
 	{
 		const bool ok = open_lab(std::string(folder) + "/" + s_order[i] + ".lab", i);
-		if (ok && !strcmp(s_order[i], "outlaws")) { main = true; }
+		if (ok && (!strcmp(s_order[i], "outlaws") || !strcmp(s_order[i], "tanmatsu"))) { main = true; }
 	}
 	std::stable_sort(s_entries.begin(), s_entries.end(), [](const Entry& a, const Entry& b) {
 		return a.name != b.name ? a.name < b.name : a.lab < b.lab;
@@ -85,9 +105,9 @@ uint8_t* ol_file_load(const char* name, size_t* size)
 {
 	const Entry* e = find(name);
 	if (!e) { return nullptr; }
-	uint8_t* data = (uint8_t*)malloc(e->size + 1);
+	uint8_t* data = (uint8_t*)ol_alloc_for_card(e->size + 1);
 	if (!data) { return nullptr; }
-	if (fseek(s_labs[e->lab], e->offset, SEEK_SET) || fread(data, 1, e->size, s_labs[e->lab]) != e->size)
+	if (lseek(s_labs[e->lab], e->offset, SEEK_SET) < 0 || !get(s_labs[e->lab], data, e->size))
 	{
 		free(data);
 		return nullptr;
@@ -95,6 +115,13 @@ uint8_t* ol_file_load(const char* name, size_t* size)
 	data[e->size] = 0;
 	if (size) { *size = e->size; }
 	return data;
+}
+
+void ol_files_stats(unsigned* kilobytes, unsigned* milliseconds)
+{
+	*kilobytes = unsigned(s_read >> 10);
+	*milliseconds = unsigned(s_read_us / 1000);
+	s_read = s_read_us = 0;
 }
 
 OlText::OlText(const char* name) { next = data = (char*)ol_file_load(name, nullptr); }
