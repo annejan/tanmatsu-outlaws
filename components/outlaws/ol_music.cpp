@@ -32,7 +32,7 @@ const int ARENA = 256 * 1024;                  // for the decoder; it says how m
 struct List { int count, again; char track[TRACKS][8]; };  // after the last one: from `again`
 
 std::string s_folder;
-int s_rate;
+std::atomic<int> s_rate{ 0 };  // set last: the worker starts with it
 std::string s_script;
 List s_wanted;                                  // written by the game while s_asked is odd
 std::atomic<uint32_t> s_asked{ 0 };
@@ -100,7 +100,7 @@ bool open_track(const char* track)
 	const stb_vorbis_info info = s_decoder ? stb_vorbis_get_info(s_decoder) : stb_vorbis_info{};
 	if (!s_decoder || int(info.sample_rate) != s_rate)
 	{
-		ol_log("music %s: not played (error %d, %u a second, wanted %d)", track, error, info.sample_rate, s_rate);
+		ol_log("music %s: not played (error %d, %u a second, wanted %d)", track, error, info.sample_rate, s_rate.load());
 		close_track();
 		return false;
 	}

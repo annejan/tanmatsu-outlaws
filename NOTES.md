@@ -2,8 +2,8 @@
 
 ## Where it stands
 
-A PC program without a window (`tools/host`) loads any campaign level from the owner's files, draws it at 400x200 in 256
-colours, runs its script (INF) and lets a player's body walk through it. Nothing has run on the badge.
+The whole game but its cutscenes, on the PC without a window (`tools/host`) and as the badge's app, which is tested on
+the PC on a scripted badge (`tools/host/badge`). Nothing has run on the badge itself.
 
 ## Sources
 
@@ -73,11 +73,38 @@ Rules that are guesses, not taken from the game or from OutlawsVR:
 - Tools only need to be carried. Health is at least 5 at the start of a new level. A level ends 3 s after its boss dies.
 - How sound falls off with distance; how often a ricochet is heard. The place of the cards above the bar.
 - Outlaws that stand feel for the floor every eighth tick, unless it moves.
+- The scope: the other trigger looks through it and back, three times nearer, the ring over the whole screen. The original
+  shows a small round picture in the ring.
+- The lantern burns one of oil in 3 s. Keys and tools work by being carried; "use" with one chosen is the hand.
+- The elixir sounds like the bag: its item file names `swallow.wav`, which none of the game's archives has.
+
+## Music
+
+A level's LVT names an MSC file: cues, each with CD tracks and a jump. The last character of a track's label is the disc
+(`2`: the second, else the first), so that TOWN plays trk08a, trk06a, trk03a and begins again. The start menu plays trk03a.
+A task of low priority on the second core reads 32 KB at a time and decodes with stb_vorbis (its memory: 190 KB of a fixed
+256 KB) into a ring of 1.5 s; the audio task only adds the ring to the effects. Against ffmpeg's decoder the samples differ
+by 1 of 32768 at most. On the PC 2 ms of work for a second of music; on the badge not measured.
+
+## Savegames
+
+A savegame is the level's state over a fresh load of the level: heights, corners, walls, animated textures, objects,
+the script's elevators and triggers, outlaws, the weapon, pockets, the player, the random number. One function per module
+counts, writes and reads (`ol_state.h`). 104 to 448 KB. The file has a version, the numbers of sectors, walls, objects and
+elevators, and a checksum over all; it is written beside the old one, which goes when the new one is whole. Smoke and other
+short effects do not come along.
+
+Checked in 16 levels, after 60 s of fights each: save, load, save again gives the same bytes, also after another level was
+loaded between; and 20 s of play after two loads give the same bytes again (in OFFICE by a fixed walk: the test player
+keeps a memory of its own). 40 files with changed bytes and a right checksum: 10 refused, 30 loaded, nothing that the
+sanitizers mind.
 
 ## Missing
 
-- Use of items (doctor's bag, elixir, badge), lantern, scope view, breath, stamina; the ITEM card stays empty.
-- Music, cutscenes, savegames. Outlaws that should appear only when most others are dead stand there from the start.
+- Breath and stamina. Outlaws that should appear only when most others are dead stand there from the start.
+- Cutscenes. The old archives only name them (`ram.san`, `op_cr.san`); the films are in the Remaster's `movies`, VP9 of
+  640x480 at 12 pictures a second with Vorbis sound, 12 files. The badge cannot decode that: they would be converted on
+  the owner's PC.
 - INF: VELOCITY_X/Y/Z does nothing; the animated textures' sounds are not played.
 - 3DO models are not drawn; the dynamite and the knife have small pictures of our own, two models are missing.
 - WHARF's purple water is right as far as the files tell: the level's own palette turns the blue entries of C1WATER to
@@ -120,3 +147,16 @@ Rules that are guesses, not taken from the game or from OutlawsVR:
   to 0.05 ms on the PC. Source: `ol_hud.cpp`, `ol_enemy.cpp`. Badge: not yet. Belongs: diagnostics.md.
 - Copy a test binary aside before the next build when it is still to be run: the first measuring build was overwritten.
   Source: this project, 2026-12-29. Badge: no. Belongs: shared-badge.md.
+- Test an app's menus and keys on the PC with the real files of the badge's side (app, input, video, sound, the kit's menu)
+  on a fake queue, clock and panel, every scenario by keys and by pad. It found that the three space bars share one
+  scancode (the left one fired and jumped), that a menu opened again within 250 ms drew on a cleared page, that a button
+  which closed the menu also acted in the game, and that two lists shared a chosen row that meant another place in each.
+  Source: `tools/host/badge/badge_test.cpp`. Badge: no. Belongs: input.md, diagnostics.md.
+- A savegame for an engine without one: load the level afresh and write the changed state over it, by one function per
+  module that counts, writes and reads. Test it by save, load, save: the bytes must be equal; then play on from both and
+  compare again. It worked in all levels on the first run. Source: `ol_state.h`, `ol_save.cpp`. Badge: no. Belongs:
+  storage-memory.md.
+- A player that is saved while it slides to a stop is not where the test saw it: compare after it stands. Source:
+  `badge_test.cpp`, `savegames()`. Badge: no. Belongs: diagnostics.md.
+- The camera light of The Force Engine (the headlamp) is the lantern of Outlaws: no new drawing code. Source:
+  `ol_render_lamp()`. Badge: no. Belongs: scaffold/patching.md.

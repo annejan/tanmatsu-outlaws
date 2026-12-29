@@ -37,6 +37,7 @@ extern "C" {
 #include "ol_game.h"
 #include "ol_inf.h"
 #include "ol_level.h"
+#include "ol_music.h"
 #include "ol_port.h"
 #include "ol_sound.h"
 #include "ol_things.h"
@@ -80,6 +81,7 @@ static void time_goes(uint64_t us)
 		static int16_t block[512 * 2];
 		for (; s_frames >= 512; s_frames -= 512)
 		{
+			while (ol_music_work()) {}
 			s_fill(block, 512);
 			for (int16_t v : block) { s_loudest = std::max(s_loudest, abs(v)); }
 		}
@@ -134,6 +136,7 @@ BaseType_t xQueueReceive(QueueHandle_t q, void* out, TickType_t wait)
 }
 BaseType_t xTaskCreatePinnedToCore(void (*run)(void*), const char* name, int, void* arg, int, TaskHandle_t*, int)
 {
+	if (!strcmp(name, "ol-music")) { return pdPASS; }  // its work is done in time_goes()
 	if (strcmp(name, "ol-keys")) { run(arg); return pdPASS; }
 	std::thread([=] { begin_thread(KEYS); run(arg); }).detach();
 	return pdPASS;
@@ -203,7 +206,7 @@ esp_err_t tpk_display_dump(const char* path, bool) { FILE* f = fopen(path, "wb")
 // ---- What the app asks of the game: seen here on its way --------------------------
 
 static OlControls s_in;       // of the last tick
-static int s_fires, s_jumps, s_uses, s_reloads, s_chosen, s_turned;  // ticks with it
+static int s_fires, s_jumps, s_uses, s_reloads, s_chosen, s_turned, s_items, s_item_uses, s_lamps;  // ticks with it
 extern void real_tick(const OlControls& in, float seconds) __asm__("__real__Z12ol_game_tickRK10OlControlsf");
 extern void wrap_tick(const OlControls& in, float seconds) __asm__("__wrap__Z12ol_game_tickRK10OlControlsf");
 void wrap_tick(const OlControls& in, float seconds)
@@ -214,6 +217,9 @@ void wrap_tick(const OlControls& in, float seconds)
 	s_uses += in.use;
 	s_reloads += in.hand.reload;
 	s_turned += in.hand.turn;
+	s_items += in.item.turn;
+	s_item_uses += in.item.use;
+	s_lamps += in.item.lamp;
 	if (in.hand.choose) { s_chosen = in.hand.choose; }
 	real_tick(in, seconds);
 }
@@ -228,7 +234,10 @@ static const char* s_pictures;
 static void check(bool ok, const char* what, int line)
 {
 	s_checks++;
-	if (!ok) { s_failed++; printf("FAILED %s, line %d: %s\n", s_test.c_str(), line, what); }
+	if (ok) { return; }
+	s_failed++;
+	printf("FAILED %s, line %d: %s\n", s_test.c_str(), line, what);
+	printf("  menu %d; player %.2f %.2f, health %.2f, weapon %d\n", s_last_w == 800, ol_player.x, ol_player.z, ol_me.health, ol_weapon_slot());
 }
 
 static void step(int ms)
@@ -288,7 +297,8 @@ static const Key s_keys[] = {
 	{ "c", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_C }, { "e", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_E },
 	{ "r", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_R }, { "q", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_Q },
 	{ "t", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_T }, { "g", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_G },
-	{ "f", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_F },
+	{ "f", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_F }, { "i", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_I },
+	{ "u", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_U }, { "l", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_L },
 	{ "1", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_1 }, { "2", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_2 },
 	{ "3", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_3 }, { "4", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_4 },
 	{ "9", BSP_INPUT_NAVIGATION_KEY_NONE, BSP_INPUT_SCANCODE_9 },
@@ -392,7 +402,7 @@ static void start(const char* test, bool card = true)
 	if (s_by_pad) { pad(""); }
 	s_left = s_app_done = false;
 	s_loudest = s_audio_starts = 0;
-	s_fires = s_jumps = s_uses = s_reloads = s_chosen = s_turned = 0;
+	s_fires = s_jumps = s_uses = s_reloads = s_chosen = s_turned = s_items = s_item_uses = s_lamps = 0;
 	s_last.clear();
 	s_last_w = 0;
 	s_app_runs = true;
@@ -420,16 +430,23 @@ static void ended(void)
 	s_app_runs = false;
 }
 
-enum { LIST_LEVELS = 16, LIST_SOUND = 16, LIST_PICTURE, LIST_SPEED, LIST_HARD, LIST_KEYS, LIST_LEAVE };
-enum { MENU_GO, MENU_SOUND, MENU_PICTURE, MENU_SPEED, MENU_AGAIN, MENU_LEVELS, MENU_KEYS, MENU_LEAVE };
+enum { START_GO, START_NEW, START_LOAD, START_LEVEL, START_SOUND, START_MUSIC, START_PICTURE, START_SPEED, START_HARD, START_KEYS, START_LEAVE };
+enum { MENU_GO, MENU_SAVE, MENU_LOAD, MENU_SOUND, MENU_MUSIC, MENU_PICTURE, MENU_SPEED, MENU_AGAIN, MENU_START, MENU_KEYS, MENU_LEAVE };
 
 // ---- Scenarios -------------------------------------------------------------------------
 
+static void clean(void)  // no savegames, the usual settings
+{
+	for (int i = 0; i < 10; i++) { remove((std::string(OL_GAME_DIR "/save") + char('0' + i) + ".ols").c_str()); }
+	write_file("outlaws.cfg", "volume 60\nmusic 50\npicture 0\nspeed 1\ndifficulty 1\nlevel 0\n");
+}
+
 static void begin_level(const char* test, int row)
 {
-	remove(OL_GAME_DIR "/outlaws.cfg");
-	write_file("outlaws.cfg", "volume 60\npicture 0\nspeed 1\ndifficulty 1\nlevel 0\n");
+	clean();
 	start(test);
+	down(START_LEVEL - START_NEW);  // no game yet: "New game" is chosen
+	choose();
 	down(row);
 	hold("enter", "a", true);
 	step(1500);  // the button is still down when the level begins
@@ -449,18 +466,26 @@ static void leave_from_game(void)
 
 static void list_and_menu(void)
 {
-	remove(OL_GAME_DIR "/outlaws.cfg");
-	write_file("outlaws.cfg", "volume 60\npicture 0\nspeed 1\ndifficulty 1\nlevel 0\n");
-	start("the list and the menu");
+	clean();
+	start("the start menu and the menu");
 	CHECK(in_menu());
-	shot("list");
-	down(LIST_SOUND);
+	shot("start");
+	step(1000);
+	CHECK(s_log.find("music trk03a") != std::string::npos);
+	CHECK(s_loudest > 300);
+	down(START_SOUND - START_NEW);
 	press("right", "right");
 	CHECK(ol_volume() == 65);
 	press("left", "left");
 	press("left", "left");
 	CHECK(ol_volume() == 55);
-	shot("list-sound");
+	shot("start-sound");
+	down(1);
+	press("right", "right");
+	CHECK(setting("music") == "60");
+	press("left", "left");
+	press("left", "left");
+	CHECK(setting("music") == "40");
 	down(1);
 	press("right", "right");
 	CHECK(setting("picture") == "1");
@@ -477,7 +502,7 @@ static void list_and_menu(void)
 	CHECK(setting("difficulty") == "2");
 	press("right", "right");
 	CHECK(setting("difficulty") == "0");
-	shot("list-options");
+	shot("start-options");
 	down(1);
 	choose();
 	shot("keys");
@@ -485,7 +510,16 @@ static void list_and_menu(void)
 	CHECK(in_menu() && !s_app_done);
 	back();  // to the last row, not out of the app
 	CHECK(in_menu() && !s_app_done);
-	down(-(LIST_LEAVE - 1));
+	down(START_GO - START_LEAVE);
+	choose();  // there is none: to "New game"
+	CHECK(in_menu() && !s_app_done);
+	down(START_LEVEL - START_NEW);
+	choose();
+	shot("levels");
+	back();
+	CHECK(in_menu() && !s_app_done);
+	choose();
+	down(1);
 	hold("enter", "a", true);
 	step(1500);
 	hold("enter", "a", false);
@@ -517,11 +551,14 @@ static void list_and_menu(void)
 	press("right", "right");
 	CHECK(s_speaker == 60);
 	down(1);
+	press("left", "left");
+	CHECK(setting("music") == "30");
+	down(1);
 	press("right", "right");
 	down(1);
 	press("left", "left");
 	CHECK(setting("speed") == "1");
-	down(1 - MENU_AGAIN);
+	down(MENU_GO - MENU_SPEED);
 	step(100);
 	choose();
 	CHECK(!in_menu() && s_last_w == 320);
@@ -539,11 +576,14 @@ static void list_and_menu(void)
 	step(800);
 	CHECK(level_is("TOWN"));
 	open_menu();
-	down(MENU_LEVELS);
+	down(MENU_START);
 	choose();
-	step(200);
+	step(400);
 	CHECK(in_menu());
-	shot("list-again");
+	shot("start-again");
+	CHECK(exists("save0.ols"));
+	down(START_LEVEL - START_GO);  // there is a game now
+	choose();
 	down(2);  // from the town, which is chosen
 	choose();
 	step(1000);
@@ -579,14 +619,14 @@ static void every_key(void)
 	const float yaw = ol_player.yaw;
 	ol_me.immortal = true;
 	auto in = [&](const char* k, const char* p, auto what) { hold(k, p, true); step(300); check(what(), k, __LINE__); hold(k, p, false); step(200); };
-	in("up", "up", [] { return s_in.move.forward == 1; });
+	in("up", "ly=1", [] { return s_in.move.forward == 1; });
 	in("w", "ly=1", [] { return s_in.move.forward > 0.95f; });
-	in("down", "down", [] { return s_in.move.forward == -1; });
+	in("down", "ly=-1", [] { return s_in.move.forward == -1; });
 	in("s", "ly=-1", [] { return s_in.move.forward < -0.95f; });
 	in("a", "lx=-1", [] { return s_in.move.side < -0.95f; });
 	in("d", "lx=1", [] { return s_in.move.side > 0.95f; });
-	in("right", "right", [&] { return remainderf(ol_player.yaw - yaw, 360) > 15; });
-	in("left", "left", [&] { return remainderf(ol_player.yaw - yaw, 360) < 5; });
+	in("right", "rx=1", [&] { return remainderf(ol_player.yaw - yaw, 360) > 15; });
+	in("left", "rx=-1", [&] { return remainderf(ol_player.yaw - yaw, 360) < 12; });
 	in("shift", "l1", [] { return s_in.move.run; });
 	if (s_by_pad)
 	{
@@ -639,12 +679,39 @@ static void every_key(void)
 		back();
 		CHECK(setting("volume") == "50");
 	}
+	// The items and the lantern
+	CHECK(s_items == 0 && s_item_uses == 0 && s_lamps == 0);
+	ol_give("IDOCBAG", 9);
+	ol_me.health = 4.5f;
+	press("i", "right");
+	const int turns = s_items;
+	CHECK(turns == 1);
+	if (s_by_pad) { press("", "left"); CHECK(s_items == 0); }
+	while (strcmp(ol_items_chosen(), "IDOCBAG") && s_items < 9) { press("i", "right"); }
+	const int bags = ol_have("IDOCBAG");
+	press("u", "up");
+	CHECK(s_item_uses == 1 && ol_me.health == 10 && ol_have("IDOCBAG") == bags - 6);
+	shot("item");
+	press("l", "down");
+	CHECK(s_lamps == 1 && ol_me.lamp);
+	press("l", "down");
+	CHECK(s_lamps == 2 && !ol_me.lamp);
+	// The scope
+	ol_give("IRIFLE", 1);
+	ol_give("ISCOPE", 1);
+	for (int i = 0; i < 9 && ol_weapon_slot() != 3; i++) { press("q", "r1"); step(1000); }
+	press("space right", "lt");
+	step(200);
+	CHECK(ol_weapon_zoom() > 1);
+	shot("scope");
+	press("space right", "lt");
+	CHECK(ol_weapon_zoom() == 1);
 	// A key that goes down in the game and up in the menu does not stay down
-	hold("up", "up", true);
+	hold("up", "ly=1", true);
 	step(100);
-	if (s_by_pad) { pad("up start"); } else { key("esc", true); key("esc", false); }
+	if (s_by_pad) { pad("ly=1 start"); } else { key("esc", true); key("esc", false); }
 	step(100);
-	hold("up", "up", false);
+	hold("up", "ly=1", false);
 	step(100);
 	back();
 	step(200);
@@ -670,7 +737,7 @@ static void every_key(void)
 	if (s_by_pad)
 	{
 		// The pad is taken out: nothing stays down
-		pad("up");
+		pad("ly=1");
 		step(100);
 		s_usb.gamepad = {};
 		s_usb.device_connected = false;
@@ -686,7 +753,7 @@ static void death_and_next(void)
 	begin_level("death and the next level", 0);
 	step(500);
 	const float x = ol_player.x;
-	hold("up", "up", true); step(700); hold("up", "up", false);
+	hold("up", "ly=1", true); step(700); hold("up", "ly=1", false);
 	CHECK(fabsf(ol_player.x - x) + 1 > 0);
 	hold("space left", "rt", true);  // held at the moment of death
 	ol_me.health = 0.01f;
@@ -731,6 +798,122 @@ static void death_and_next(void)
 	ended();
 }
 
+static void savegames(void)
+{
+	begin_level("savegames", 0);
+	CHECK(exists("save0.ols"));  // at the start of the level
+	ol_me.health = 6.25f;
+	hold("up", "ly=1", true); step(600); hold("up", "ly=1", false); step(1500);
+	const float x = ol_player.x, z = ol_player.z;
+	const uint32_t objects = uint32_t(ol_level.objects.size());
+	open_menu();
+	shot("menu-save");
+	down(MENU_SAVE);
+	choose();
+	shot("saves-empty");
+	back();
+	CHECK(in_menu());
+	choose();
+	down(1);
+	choose();
+	CHECK(in_menu() && exists("save2.ols"));
+	shot("saved");
+	choose();  // "Go on"
+	CHECK(!in_menu());
+	hold("down", "ly=-1", true); step(600); hold("down", "ly=-1", false);
+	ol_me.health = 1;
+	CHECK(hypotf(ol_player.x - x, ol_player.z - z) > 3);
+	open_menu();
+	down(MENU_LOAD);
+	choose();
+	shot("saves");
+	down(2);  // from place 2, the newest one
+	choose();
+	CHECK(in_menu());
+	shot("load-none");
+	down(-2);
+	hold("enter", "a", true);
+	step(1000);
+	hold("enter", "a", false);
+	step(100);
+	CHECK(!in_menu() && hypotf(ol_player.x - x, ol_player.z - z) < 0.1f && ol_me.health == 6.25f);
+	CHECK(ol_level.objects.size() == objects);
+	CHECK(s_fires == 0 && s_uses == 0 && s_jumps == 0);
+	// Over an older one: only after a yes
+	open_menu();
+	down(MENU_SAVE);
+	choose();
+	down(1);  // from place 1, which is free
+	choose();
+	step(600);
+	shot("save-over");
+	choose();  // "No"
+	CHECK(in_menu());
+	choose();
+	step(600);
+	down(1);
+	choose();
+	CHECK(in_menu());
+	choose();
+	CHECK(!in_menu());
+	// Leaving writes the game's own; "Go on" goes on there
+	hold("up", "ly=1", true); step(500); hold("up", "ly=1", false); step(1500);
+	const float x2 = ol_player.x, z2 = ol_player.z;
+	leave_from_game();
+	start("go on after leaving");
+	shot("start-go-on");
+	choose();
+	step(1500);
+	CHECK(level_is("HIDEOUT") && hypotf(ol_player.x - x2, ol_player.z - z2) < 0.1f && ol_me.health == 6.25f);
+	hold("up", "ly=1", true); step(500); hold("up", "ly=1", false); step(1500);
+	const float x3 = ol_player.x, z3 = ol_player.z;
+	power();
+	ended();
+	start("go on after the power button");
+	choose();
+	step(1500);
+	CHECK(hypotf(ol_player.x - x3, ol_player.z - z3) < 0.1f);
+	// The dead do not save
+	ol_me.health = 0.01f;
+	ol_hurt(50, 1, true);
+	step(300);
+	open_menu();
+	down(MENU_SAVE);
+	choose();
+	CHECK(in_menu());
+	shot("menu-dead");
+	down(MENU_START - MENU_SAVE);
+	choose();
+	step(400);
+	// A damaged file
+	write_file("save0.ols", "this is not a savegame");
+	FILE* f = fopen(OL_GAME_DIR "/save3.ols", "r+b");
+	if (f) { fseek(f, 5000, SEEK_SET); fputs("damage", f); fclose(f); }
+	down(START_LOAD - START_GO);
+	choose();
+	CHECK(in_menu());
+	shot("load-from-start");
+	press("esc", "home");
+	if (!s_app_done) { power(); }
+	ended();
+	for (const char* damaged : { "save1.ols", "save2.ols" })
+	{
+		FILE* d = fopen((std::string(OL_GAME_DIR "/") + damaged).c_str(), "r+b");
+		if (d) { fseek(d, 5000, SEEK_SET); fputs("damage", d); fclose(d); }
+	}
+	start("a damaged savegame");
+	choose();
+	step(1000);
+	CHECK(in_menu());
+	shot("damaged");
+	back();
+	step(300);
+	CHECK(in_menu() && !s_app_done);
+	power();
+	ended();
+	clean();
+}
+
 static void power_button(void)
 {
 	begin_level("the power button in the game", 0);
@@ -744,7 +927,7 @@ static void power_button(void)
 	CHECK(!in_menu() && !s_left);
 	power();
 	ended();
-	start("the power button in the list");
+	start("the power button in the start menu");
 	power();
 	ended();
 }
@@ -770,6 +953,8 @@ static void without_files(void)
 	start("a damaged settings file");
 	CHECK(in_menu());
 	CHECK(ol_volume() == 100);
+	down(START_LEVEL - START_GO);
+	choose();
 	choose();
 	step(1000);
 	CHECK(level_is("TRAIN"));
@@ -809,6 +994,7 @@ int main(int argc, char** argv)
 		quick_menu();
 		every_key();
 		death_and_next();
+		savegames();
 		power_button();
 		without_files();
 		measuring();

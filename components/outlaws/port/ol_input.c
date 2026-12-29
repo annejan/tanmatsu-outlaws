@@ -45,6 +45,9 @@ static const struct {
     {BSP_INPUT_SCANCODE_R, OL_KEY_RELOAD},
     {BSP_INPUT_SCANCODE_Q, OL_KEY_NEXT},
     {BSP_INPUT_SCANCODE_TAB, OL_KEY_NEXT},
+    {BSP_INPUT_SCANCODE_I, OL_KEY_ITEM_NEXT},
+    {BSP_INPUT_SCANCODE_U, OL_KEY_ITEM_USE},
+    {BSP_INPUT_SCANCODE_L, OL_KEY_LAMP},
     {BSP_INPUT_SCANCODE_1, OL_KEY_WEAPON_1},
     {BSP_INPUT_SCANCODE_2, OL_KEY_WEAPON_1 + 1},
     {BSP_INPUT_SCANCODE_3, OL_KEY_WEAPON_1 + 2},
@@ -249,21 +252,21 @@ void ol_pad(ol_pad_t* out) {
     out->ry                   = -axis(g->ry);
     out->lt                   = g->buttons.l2 && g->lt == 0 ? 1.0f : (float)g->lt / 255.0f;
     out->rt                   = g->buttons.r2 && g->rt == 0 ? 1.0f : (float)g->rt / 255.0f;
-    out->keys[OL_KEY_FORWARD]    = g->dpad_up;
-    out->keys[OL_KEY_BACK]       = g->dpad_down;
-    out->keys[OL_KEY_LEFT]       = g->dpad_left;
-    out->keys[OL_KEY_RIGHT]      = g->dpad_right;
-    out->keys[OL_KEY_RUN]        = g->buttons.l1 || g->buttons.l3;
-    out->keys[OL_KEY_JUMP]       = g->buttons.a;
-    out->keys[OL_KEY_CROUCH]     = g->buttons.b;
-    out->keys[OL_KEY_USE]        = g->buttons.x;
-    out->keys[OL_KEY_CENTRE]     = g->buttons.r3;
-    out->keys[OL_KEY_FIRE]       = out->rt > 0.4f;
-    out->keys[OL_KEY_FIRE2]      = out->lt > 0.4f;
-    out->keys[OL_KEY_MENU]       = g->buttons.start;
-    out->keys[OL_KEY_RELOAD]     = g->buttons.y;
-    out->keys[OL_KEY_NEXT]       = g->buttons.r1;
-    out->keys[OL_KEY_BEFORE]     = g->buttons.select;
+    out->keys[OL_KEY_ITEM_USE]    = g->dpad_up;
+    out->keys[OL_KEY_LAMP]        = g->dpad_down;
+    out->keys[OL_KEY_ITEM_BEFORE] = g->dpad_left;
+    out->keys[OL_KEY_ITEM_NEXT]   = g->dpad_right;
+    out->keys[OL_KEY_RUN]             = g->buttons.l1 || g->buttons.l3;
+    out->keys[OL_KEY_JUMP]            = g->buttons.a;
+    out->keys[OL_KEY_CROUCH]          = g->buttons.b;
+    out->keys[OL_KEY_USE]             = g->buttons.x;
+    out->keys[OL_KEY_CENTRE]          = g->buttons.r3;
+    out->keys[OL_KEY_FIRE]            = out->rt > 0.4f;
+    out->keys[OL_KEY_FIRE2]           = out->lt > 0.4f;
+    out->keys[OL_KEY_MENU]            = g->buttons.start;
+    out->keys[OL_KEY_RELOAD]          = g->buttons.y;
+    out->keys[OL_KEY_NEXT]            = g->buttons.r1;
+    out->keys[OL_KEY_BEFORE]          = g->buttons.select;
 }
 
 // ---- What the menu asks (tpk_menu_port.h) ------------------------------------

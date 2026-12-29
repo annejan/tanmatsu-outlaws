@@ -85,8 +85,8 @@ void use(const std::string& item)
 		const int need = item == BAG ? std::min(ol_have(BAG), int(ceilf(FULL - me.health))) : 1;
 		if (!ol_take(item.c_str(), need)) { return; }
 		me.health = item == BAG ? std::min(FULL, me.health + need) : FULL;
-		const char* sound = ol_item_keep(item.c_str())->str(item == BAG ? "SND_USE_S" : "SOUND_0");
-		ol_sound(*sound ? sound : "cool");
+		// The elixir asks for swallow.wav, which no archive of the game has.
+		ol_sound("cool");
 		if (item == ELIXIR) { ol_say(311); } else { tell(name_of(BAG)); }
 		return;
 	}
@@ -101,7 +101,7 @@ void ol_items_start(void)
 	ol_me.lamp = false;
 	s_burnt = 0;
 	ol_render_lamp(-1);
-	for (const char* s : { "light", "cool", "swallow" }) { ol_sound_load(s, true); }
+	for (const char* s : { "light", "cool" }) { ol_sound_load(s, true); }
 }
 
 const char* ol_items_chosen(void)

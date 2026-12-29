@@ -2,16 +2,21 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // The audio task (tpk_audio, second core) calls the game's mixer. It starts
-// with the first level that is played: a measuring run stays silent.
+// with the first menu: a measuring run stays silent. The music is read and
+// decoded ahead by a task of low priority: the audio task never waits for the
+// card.
 
 #include <stdio.h>
 
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "ol_badge.h"
+#include "ol_music.h"
 #include "ol_sound.h"
 #include "tpk_audio.h"
 
-static bool              running;
+static volatile bool     running;
 static int               volume = 80;
 static char              volume_text[8] = "80";
 static volatile bool     changed;
@@ -20,6 +25,7 @@ static volatile uint32_t total_us, longest_us;
 static void fill(int16_t* samples, int frames) {
     const int64_t start = esp_timer_get_time();
     ol_sound_mix(samples, frames);
+    ol_music_mix(samples, frames);
     const uint32_t spent = (uint32_t)(esp_timer_get_time() - start);
     total_us             = total_us + spent;
     if (spent > longest_us) {
@@ -27,10 +33,23 @@ static void fill(int16_t* samples, int frames) {
     }
 }
 
+static void music_task(void* arg) {
+    (void)arg;
+    while (running) {
+        if (!ol_music_work()) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+    }
+    vTaskDelete(NULL);
+}
+
 int ol_sound_out_start(void) {
     if (!running) {
         running = tpk_audio_start(fill) == ESP_OK;
         tpk_audio_set_volume(volume);
+        if (running) {
+            xTaskCreatePinnedToCore(music_task, "ol-music", 8192, NULL, 2, NULL, 1);
+        }
     }
     return running ? TPK_AUDIO_SAMPLE_RATE : 0;
 }

@@ -1,10 +1,11 @@
 # Outlaws for the Tanmatsu
 
-An engine for LucasArts' Outlaws (1997), on the way to the Tanmatsu badge. For now it is a program for the PC without a
-window: it loads the levels, draws them at 400x200 in 256 colours without a GPU, and walks through them by a script.
+An engine for LucasArts' Outlaws (1997) on the Tanmatsu badge (ESP32-P4, no GPU). It plays the campaign and the extra
+levels: outlaws, nine weapons, items, the lantern, the rifle's scope, sound, the CD's music, savegames. The same game also
+builds as a program for the PC without a window, which plays from a script and writes pictures.
 
-There is no game yet: no enemies that act, no weapons, no sound. `SCOUT.md` says what is there and what is missing;
-`NOTES.md` has the decisions and the results.
+It is a test version: it has not run on a badge yet, and there are no cutscenes. `NOTES.md` says what is missing and what
+was measured, `SCOUT.md` what the game's files hold.
 
 You need your own copy of the game. Nothing of it is in this repository.
 
@@ -14,6 +15,19 @@ You need your own copy of the game. Nothing of it is in this repository.
     build/host/outlaws <folder with outlaws.lab> <script> <folder for the pictures>
 
 The commands of a script are at the top of `tools/host/host.cpp`.
+
+## On the badge
+
+`tools/pack.py` makes one file, `tanmatsu.lab`, of what the badge needs from the game's folder. On the SD card:
+
+    /outlaws/tanmatsu.lab
+    /outlaws/music/trk02a.ogg ... trk09b.ogg    the tracks of the two CDs, 44100 a second; without them it is silent
+
+The game writes `outlaws.cfg` (the settings) and `save0.ols` to `save8.ols` there. `save0` is written by the game itself, at
+the start of a level and when you leave; "Go on" in the start menu takes the newest one.
+
+The menus, keys and savegames are tested on the PC by `tools/host/badge/badge_test.cpp`, by keys alone and by a gamepad
+alone.
 
 ## Licence
 
