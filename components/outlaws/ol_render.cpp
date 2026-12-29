@@ -40,9 +40,9 @@ using namespace TFE_Jedi;
 using namespace TFE_Jedi::RClassic_Float;
 
 OlRenderStats ol_render_stats;
-bool ol_render_mark_holes;
+int ol_render_clear = -1;
 
-static const int MAX_DEPTH = 40, MAX_VISITS = 1500, MAX_COLUMNS = 800, MAX_ROWS = 480;
+static const int MAX_DEPTH = 40, MAX_VISITS = 6000, MAX_COLUMNS = 800, MAX_ROWS = 480;
 
 // What the renderer keeps for a sector: the walls as the engine sees them.
 struct View {
@@ -211,7 +211,7 @@ static void sky(const OlPlane& p, const Window& w)
 static void flat(const OlPlane& p, const Window& w)
 {
 	const OlTexture* t = texture(p.tex);
-	if (!t || t->placeholder) { return; }
+	if (!t) { return; }
 	const OlImage& im = ol_images[t->image];
 	const float height = p.at(s_camera.x, s_camera.z) - s_camera.y;  // the plane over the eye
 	const float fx = s_rcfltState.focalLength, fy = s_rcfltState.focalLenAspect;
@@ -431,7 +431,7 @@ static void draw(int index, const Window& win, int depth_level, float near_z)
 				const OlTexture* pic = d.tex;
 				const OlPart* part = d.part;
 				Edge anchor = d.anchor;
-				if (!pic) { part = &w.mid; pic = placeholder(w.mid.tex) ? nullptr : texture(w.mid.tex); anchor = base; }
+				if (!pic) { part = &w.mid; pic = texture(w.mid.tex); anchor = base; }
 				if (!pic) { return; }
 				const OlImage& im = ol_images[pic->image];
 				int u = int(floorf((t * length + part->x) * 8 * im.su)) & ((1 << im.log_w) - 1);
@@ -564,11 +564,10 @@ static void sprites(const OlSector& s, const Window& win, const float* depth)
 		const OlObject& o = *list[i].o;
 		const OlSprite& sp = *o.item->sprite;
 		if (o.chor < 0 || o.chor >= int(sp.chors.size())) { continue; }
-		// Which side of it do we see? The files count the views backwards.
+		// Which side of it do we see? View 0 is the front, the next is from its left.
 		const float to_camera = atan2f(s_camera.x - o.x, s_camera.z - o.z) * (180 / PI);
 		const int dirs = sp.chors[o.chor].dirs;
-		const int side = int(floorf((to_camera - o.yaw) / 360 * dirs)) & 0xffff;
-		const int dir = (dirs - 1) - side % dirs;
+		const int dir = ((int(lroundf((o.yaw - to_camera) / 360 * dirs)) % dirs) + dirs) % dirs;
 		const int f = sp.frame(o.chor, dir, o.time);
 		if (f < 0 || sp.frames[f].cell < 0) { continue; }
 		const OlFrame& frame = sp.frames[f];
@@ -622,12 +621,11 @@ void ol_render(uint8_t* pixels, const OlCamera& camera)
 	computeCameraTransform(nullptr, camera.pitch / 360 * 16384, camera.yaw / 360 * 16384, camera.x, camera.y, camera.z);
 	const int palette = ol_level.s[camera.sector].palette;
 	s_shades = s_shade[palette >= 0 && palette < 8 ? palette : 0];
-	if (ol_render_mark_holes) { memset(pixels, 255, size_t(s_width) * s_height); }
+	if (ol_render_clear >= 0) { memset(pixels, ol_render_clear, size_t(s_width) * s_height); }
 	s_drawFrame++;
 	s_nextWall = s_curWallSeg = 0;
 	s_arena_at = 0;
 	Window all = window_new(0, s_width - 1);
 	for (int x = 0; x < s_width; x++) { all.top[x] = 0; all.bot[x] = s_height; }
 	draw(camera.sector, all, 0, 0);
-	if (ol_render_mark_holes) { for (int i = 0; i < s_width * s_height; i++) { ol_render_stats.holes += pixels[i] == 255; } }
 }

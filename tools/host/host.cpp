@@ -33,14 +33,28 @@ static double now(void)
 	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// Pixels that nothing draws: those that differ with another colour below them.
+static int undrawn(const OlCamera& c)
+{
+	static uint8_t one[W * H], two[W * H];
+	ol_render_clear = 255;
+	ol_render(one, c);
+	ol_render_clear = 16;
+	ol_render(two, c);
+	ol_render_clear = -1;
+	int n = 0;
+	for (int i = 0; i < W * H; i++) { n += one[i] != two[i]; }
+	return n;
+}
+
 static void shot(const std::string& name)
 {
 	const double t = now();
 	ol_render(s_pixels, s_camera);
 	const double ms = (now() - t) * 1000;
-	const OlRenderStats& r = ol_render_stats;
+	const OlRenderStats r = ol_render_stats;
 	printf("%s: sector %d, at %.1f %.1f %.1f yaw %.0f; %.2f ms, %d sectors, %d segments, %d windows, %d sprites, depth %d, %d holes\n",
-	       name.c_str(), s_camera.sector, s_camera.x, s_camera.y, s_camera.z, s_camera.yaw, ms, r.sectors, r.segments, r.windows, r.sprites, r.depth, r.holes);
+	       name.c_str(), s_camera.sector, s_camera.x, s_camera.y, s_camera.z, s_camera.yaw, ms, r.sectors, r.segments, r.windows, r.sprites, r.depth, undrawn(s_camera));
 	FILE* f = fopen((s_out + "/" + name + ".ppm").c_str(), "wb");
 	if (!f) { return; }
 	const uint8_t* pal = ol_render_palette(s_camera.sector);
@@ -83,9 +97,10 @@ static void holes(int step)
 			worst = std::max(worst, ms);
 			total += ms;
 			views++;
-			if (ol_render_stats.holes > 40)
+			const int n = undrawn(c);
+			if (n > 0)
 			{
-				if (bad++ < 12) { printf("  holes: %d pixels, at %.1f %.1f %.1f %d (sector %d)\n", ol_render_stats.holes, c.x, c.y, c.z, yaw, c.sector); }
+				if (bad++ < 12) { printf("  holes: %d pixels, at %.1f %.1f %.1f %d (sector %d)\n", n, c.x, c.y, c.z, yaw, c.sector); }
 			}
 		}
 	}
@@ -100,7 +115,6 @@ int main(int argc, char** argv)
 	FILE* script = fopen(argv[2], "r");
 	if (!script) { fprintf(stderr, "cannot read %s\n", argv[2]); return 2; }
 	ol_render_size(W, H);
-	ol_render_mark_holes = true;
 	char line[256];
 	while (fgets(line, sizeof line, script))
 	{
