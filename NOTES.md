@@ -227,3 +227,8 @@ shows the hideout for that many seconds and writes `startcheck-done.txt`.
   Source: `components/outlaws/CMakeLists.txt`, f78d83b. Badge: no. Belongs: release.md, "Release build and debug build".
 - Before players' saves count: what does the automatic save do to a file that this version cannot read? It wrote over it.
   Now that file gets another name. Source: `ol_app.cpp`, `save_by_itself()`. Badge: no. Belongs: release.md, "An update".
+
+## The release build on the badge, 2026-12-29
+
+- Start check of ba88e99 (0.1.0): first level loaded in 1,710 ms, 398 pictures in 8 s, 22.8 MB of PSRAM free, back to the launcher.
+- Then the owner played it by hand in a train, with the badge's keys: "Outlaws worked perfectly". They were asked to try saving, "Go on" and another level, and did not say which of these they did.
