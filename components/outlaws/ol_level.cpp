@@ -187,6 +187,8 @@ OlItem* ol_item(const char* name)
 			item->data.push_back({ ol_upper(text.str(1)), value });
 		}
 	}
+	// Tables, statues and stools have a picture of their name and no ITM file.
+	if (!text.ok() && ol_file_exists((key + ".NWX").c_str())) { item->anim = key + ".NWX"; }
 	if (item->anim.size() > 4 && !item->anim.compare(item->anim.size() - 4, 4, ".NWX")) { item->sprite = ol_sprite_load(item->anim.c_str()); }
 	// The few 3D models, a stick of dynamite and a knife, are plain pictures of our own.
 	else if (item->anim == "GDYNAM.3DO" || item->anim == "GKNIFE.3DO")

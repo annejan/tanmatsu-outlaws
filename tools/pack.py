@@ -31,7 +31,7 @@ TEXTS = {"LVT", "OBT", "INF", "ITM", "ATX", "PHY", "MSC", "RCS", "RCA", "TXT", "
 WHOLE_TYPES = ("PHY", "LAF", "MSG", "RCS", "RCA", "MSC", "LST")  # small, for the whole game
 SKIP = {"LVB", "OBB", "CHK", "RCM", "VER"}
 # How files name each other without a type.
-GUESS = {"LVT": ("PCX",), "ATX": ("PCX",), "OBT": ("ITM",), "INF": ("WAV", "ITM"), "ITM": ("ITM", "WAV", "NWX", "PCX", "3DO"),
+GUESS = {"LVT": ("PCX",), "ATX": ("PCX",), "OBT": ("ITM", "NWX"), "INF": ("WAV", "ITM"), "ITM": ("ITM", "WAV", "NWX", "PCX", "3DO"),
          "RCS": ("LVT", "PCX"), "RCA": ("LVT", "PCX")}
 
 
