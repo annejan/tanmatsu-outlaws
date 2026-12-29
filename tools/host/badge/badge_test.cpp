@@ -1,12 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// The badge's app on the PC: the real ol_app.cpp, ol_input.c, ol_video.c and
-// ol_sound_out.c, the port kit's real menu and the real game, on a badge
-// that is played from a script. Every scenario runs by the keys alone and by
-// a gamepad alone.
+// The badge's app on the PC: the real files of port/ but the start of the
+// badge and the JPEG decoder, the port kit's real menu and the real game, on
+// a badge that is played from a script. Every scenario runs by the keys alone
+// and by a gamepad alone.
 //
-//   badge_test <folder with ./outlaws/tanmatsu.lab> [folder for pictures]
+//   badge_test <card> [folder for pictures]
+//
+// <card> has ./outlaws/tanmatsu.lab. Run it with one that the tools of 0.1.0
+// made, without the pictures of the game's own menus, and with one that they
+// make now; that one also needs ./outlaws/some.avi, a film of 7 seconds.
 //
 // Three threads take turns, one runs at a time: the app, the task that reads
 // the keys, and the script. The clock stands still while code runs and moves
@@ -32,9 +36,11 @@ extern "C" {
 #include "bsp/power.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
-#include "ol_save.h"
+#include "ol_app.h"
 #include "ol_badge.h"
 #include "ol_enemy.h"
+#include "ol_files.h"
+#include "ol_film.h"
 #include "ol_game.h"
 #include "ol_inf.h"
 #include "ol_level.h"
@@ -202,6 +208,19 @@ void tpk_display_present_async(const uint16_t* picture)
 }
 bool tpk_display_picture_busy(const uint16_t* picture) { return picture == s_panel && s_picture_w == 800 && s_last_w == 800; }
 bool tpk_display_present_wait_ms(uint32_t) { return true; }
+// A decoder that knows a JPEG from something else and gives one colour.
+static int s_decoded;
+void ol_jpeg_open(void) {}
+void ol_jpeg_close(void) {}
+uint16_t* ol_jpeg_place(int w, int h, size_t* room) { *room = size_t(w) * size_t(h) * 2; return (uint16_t*)malloc(*room); }
+bool ol_jpeg(const uint8_t* jpg, size_t size, int w, int h, uint16_t* out, size_t room)
+{
+	if (size < 100 || jpg[0] != 0xff || jpg[1] != 0xd8 || jpg[size - 2] != 0xff || room < size_t(w) * size_t(h) * 2) { return false; }
+	for (int i = 0; i < w * h; i++) { out[i] = 0x1234; }
+	s_decoded++;
+	time_goes(10000);
+	return true;
+}
 esp_err_t tpk_display_dump(const char* path, bool) { FILE* f = fopen(path, "wb"); if (!f) { return ESP_FAIL; } fclose(f); return ESP_OK; }
 }
 
@@ -230,7 +249,7 @@ void wrap_tick(const OlControls& in, float seconds)
 
 static int s_checks, s_failed;
 static std::string s_test;
-static bool s_by_pad;
+static bool s_by_pad, s_art;  // the card has the game's own menus
 static const char* s_pictures;
 #define CHECK(what) check(bool(what), #what, __LINE__)
 static void check(bool ok, const char* what, int line)
@@ -370,7 +389,7 @@ static bool in_menu(void) { return s_last_w == 800; }
 static void shot(const char* name)
 {
 	if (!s_pictures || s_last.empty()) { return; }
-	FILE* f = fopen((std::string(s_pictures) + "/" + (s_by_pad ? "pad-" : "keys-") + name + ".ppm").c_str(), "wb");
+	FILE* f = fopen((std::string(s_pictures) + "/" + (s_art ? "new-" : "") + (s_by_pad ? "pad-" : "keys-") + name + ".ppm").c_str(), "wb");
 	fprintf(f, "P6 %d %d 255\n", int(s_last_w), int(s_last_h));
 	for (uint16_t p : s_last) { fputc((p >> 11) << 3, f); fputc((p >> 5 & 63) << 2, f); fputc((p & 31) << 3, f); }
 	fclose(f);
@@ -398,7 +417,7 @@ static bool level_is(const char* name) { return !in_menu() && s_log.rfind("level
 static std::thread s_app;
 static void start(const char* test, bool card = true)
 {
-	s_test = std::string(test) + (s_by_pad ? ", by pad" : ", by keys");
+	s_test = std::string(test) + (s_art ? ", new card" : "") + (s_by_pad ? ", by pad" : ", by keys");
 	s_log.clear();
 	s_usb = {};
 	if (s_by_pad) { pad(""); }
@@ -440,16 +459,22 @@ enum { MENU_GO, MENU_SAVE, MENU_LOAD, MENU_SOUND, MENU_MUSIC, MENU_PICTURE, MENU
 static void clean(void)  // no savegames, the usual settings
 {
 	for (int i = 0; i < 10; i++) { remove((std::string(OL_GAME_DIR "/save") + char('0' + i) + ".ols").c_str()); }
-	write_file("outlaws.cfg", "volume 60\nmusic 50\npicture 0\nspeed 1\ndifficulty 1\nlevel 0\n");
+	write_file("outlaws.cfg", "volume 60\nmusic 50\npicture 0\nspeed 1\ndifficulty 1\nlevel 0\neffects 100\ntaunts 100\nmovie 80\nfilms 1\nsubtitles 1\n");
 }
 
+// From the start menu without a savegame, where "New game" is chosen.
+static void to_levels(void)
+{
+	down(s_art ? 1 : START_LEVEL - START_NEW);  // LOAD is passed over
+	choose();
+}
 static void begin_level(const char* test, int row)
 {
 	clean();
 	start(test);
-	down(START_LEVEL - START_NEW);  // no game yet: "New game" is chosen
-	choose();
+	to_levels();
 	down(row);
+	if (s_art) { choose(); }  // then the difficulty
 	hold("enter", "a", true);
 	step(1500);  // the button is still down when the level begins
 	CHECK(s_jumps == 0 && s_uses == 0 && s_fires == 0);
@@ -602,7 +627,7 @@ static void quick_menu(void)
 	{
 		hold("esc", "start", true); step(20); hold("esc", "start", false); step(20);
 		CHECK(in_menu());
-		CHECK(s_last[800 * 20 + 40] != 0 || s_last[0] != 0);
+		CHECK(s_last[800 * 20 + 40] != 0 || s_last[0] != 0 || (s_art && s_last[800 * 300 + 500] != 0));
 		shot("menu-quick");
 		int dark = 0;
 		for (uint16_t p : s_last) { dark += p == 0; }
@@ -676,7 +701,7 @@ static void every_key(void)
 		const std::vector<uint16_t> page = s_last;
 		press("softer", "");
 		CHECK(ol_volume() == 50);
-		CHECK(s_last != page);
+		if (!s_art) { CHECK(s_last != page); }
 		shot("menu-softer");
 		back();
 		CHECK(setting("volume") == "50");
@@ -967,6 +992,7 @@ static void other_versions(void)
 
 static void start_check(void)
 {
+	clean();
 	remove(OL_GAME_DIR "/startcheck-done.txt");
 	write_file("startcheck.txt", "3\n");
 	start("the start check");
@@ -979,8 +1005,7 @@ static void start_check(void)
 static void power_button(void)
 {
 	start("the power button in the list of levels");
-	down(START_LEVEL - START_NEW);
-	choose();
+	to_levels();
 	power();
 	ended();
 	begin_level("the power button in the game", 0);
@@ -1017,11 +1042,11 @@ static void without_files(void)
 	rmdir("outlaws");
 	rename("away", "outlaws");
 	write_file("outlaws.cfg", "volume 900\npicture -3\nspeed\ndifficulty 77\nlevel 400\nnonsense nonsense\n\nlevel 2\n%s%n%d 5\n");
+	if (s_art) { remove(OL_GAME_DIR "/save0.ols"); }
 	start("a damaged settings file");
 	CHECK(in_menu());
 	CHECK(ol_volume() == 100);
-	down(START_LEVEL - START_GO);
-	choose();
+	if (s_art) { to_levels(); choose(); } else { down(START_LEVEL - START_GO); choose(); }
 	choose();
 	step(1000);
 	CHECK(level_is("TRAIN"));
@@ -1047,6 +1072,415 @@ static void measuring(void)
 	ended();
 }
 
+// ---- With the game's own menus ----------------------------------------------------------
+
+enum { OWN_GO, OWN_STORY, OWN_LOAD, OWN_LEVEL, OWN_OPTIONS, OWN_OUT };
+enum { PAUSE_GO, PAUSE_SAVE, PAUSE_LOAD, PAUSE_OPTIONS, PAUSE_AGAIN, PAUSE_END, PAUSE_OUT };
+
+static void own_menus(void)
+{
+	clean();
+	s_decoded = 0;
+	start("the game's own menus");
+	CHECK(in_menu());
+	shot("own-start");
+	step(1000);
+	CHECK(s_log.find("music trk03a") != std::string::npos);
+	back();  // to EXIT, not out of the app
+	CHECK(in_menu() && !s_app_done);
+	down(-1);
+	choose();
+	shot("own-options");
+	choose();
+	press("right", "right");
+	CHECK(ol_volume() == 65 && s_speaker == 65);
+	press("left", "left");
+	press("left", "left");
+	CHECK(ol_volume() == 55);
+	const char* const names[] = { "movie", "effects", "taunts", "music" };
+	const char* const less[] = { "70", "90", "90", "40" };
+	for (int i = 0; i < 4; i++) { down(1); press("left", "left"); }
+	if (!s_by_pad) { press("softer", ""); CHECK(ol_volume() == 50); press("louder", ""); }
+	shot("own-volumes");
+	down(1);
+	choose();
+	for (int i = 0; i < 4; i++) { check(setting(names[i]) == less[i], names[i], __LINE__); }
+	CHECK(setting("volume") == "55");
+	down(1);
+	choose();
+	shot("own-keys");
+	back();
+	down(1);
+	choose();
+	shot("own-others");
+	choose();
+	CHECK(setting("films") == "0");
+	choose();
+	CHECK(setting("films") == "1");
+	down(1);
+	press("left", "left");
+	CHECK(setting("subtitles") == "0");
+	press("right", "right");
+	down(1);
+	press("right", "right");
+	CHECK(setting("picture") == "1");
+	press("left", "left");
+	press("left", "left");
+	CHECK(setting("picture") == "2");
+	press("right", "right");
+	down(1);
+	choose();
+	CHECK(setting("speed") == "0");
+	choose();
+	down(1);
+	choose();
+	down(1);
+	choose();  // DONE of the options
+	down(OWN_LEVEL - OWN_OPTIONS);
+	choose();
+	shot("own-levels");
+	press("right", "right");  // to the extra ones and back
+	press("left", "left");
+	down(1);
+	choose();
+	shot("own-difficulty");
+	back();
+	choose();
+	down(-1);
+	hold("enter", "a", true);
+	step(1500);
+	hold("enter", "a", false);
+	step(300);
+	CHECK(level_is("TOWN") && ol_level.difficulty == OL_GOOD);
+	CHECK(setting("level") == "1" && setting("difficulty") == "0");
+	CHECK(s_decoded == 0);
+
+	open_menu();
+	CHECK(in_menu());
+	shot("own-pause");
+	const int shown = s_shown;
+	step(300);
+	CHECK(s_shown == shown);
+	choose();
+	CHECK(!in_menu());
+	open_menu();
+	back();
+	CHECK(!in_menu());
+	open_menu();
+	down(PAUSE_OPTIONS);
+	choose();
+	down(2);
+	choose();
+	down(2);
+	press("right", "right");
+	press("esc", "home");  // by keys a step back, by pad out of all
+	if (!s_by_pad) { back(); back(); }
+	CHECK(!in_menu() && s_last_w == 320);
+	open_menu();
+	down(PAUSE_AGAIN);
+	s_log.clear();
+	choose();
+	step(800);
+	CHECK(level_is("TOWN"));
+	open_menu();
+	down(PAUSE_END);
+	choose();
+	step(400);
+	CHECK(in_menu() && exists("save0.ols"));
+	shot("own-start-again");
+	down(-1);
+	choose();  // EXIT
+	ended();
+	CHECK(!s_left);
+	clean();
+}
+
+static void own_saves(void)
+{
+	begin_level("savegames", 0);
+	CHECK(exists("save0.ols"));
+	OlSavePicture* picture = new OlSavePicture;
+	CHECK(ol_save_picture(OL_GAME_DIR "/save0.ols", picture));
+	ol_me.health = 6.25f;
+	hold("up", "ly=1", true); step(600); hold("up", "ly=1", false); step(1500);
+	const float x = ol_player.x, z = ol_player.z;
+	open_menu();
+	down(PAUSE_SAVE);
+	choose();
+	shot("own-save-empty");
+	back();
+	CHECK(in_menu());
+	choose();
+	down(1);
+	choose();
+	step(1200);
+	CHECK(in_menu() && exists("save2.ols"));
+	CHECK(ol_save_picture(OL_GAME_DIR "/save2.ols", picture));
+	int colours = 0;
+	bool seen[256] = {};
+	for (uint8_t p : picture->px) { colours += !seen[p]; seen[p] = true; }
+	CHECK(colours > 20);
+	choose();  // RESUME
+	CHECK(!in_menu());
+	hold("down", "ly=-1", true); step(600); hold("down", "ly=-1", false);
+	ol_me.health = 1;
+	open_menu();
+	down(PAUSE_LOAD);
+	choose();
+	shot("own-load");
+	down(-1);
+	step(100);
+	shot("own-load-other");
+	down(1);
+	hold("enter", "a", true);
+	step(1000);
+	hold("enter", "a", false);
+	step(100);
+	CHECK(!in_menu() && hypotf(ol_player.x - x, ol_player.z - z) < 0.1f && ol_me.health == 6.25f);
+	CHECK(s_fires == 0 && s_uses == 0 && s_jumps == 0);
+	// Over an older one: only after a yes
+	const auto changed = [] { struct stat st; stat(OL_GAME_DIR "/save2.ols", &st); return st.st_mtim.tv_nsec + st.st_mtim.tv_sec * 1000000000ll; };
+	const long long before = changed();
+	open_menu();
+	down(PAUSE_SAVE);
+	choose();
+	down(1);
+	choose();
+	shot("own-sure");
+	choose();  // NO
+	CHECK(in_menu() && changed() == before);
+	choose();
+	down(1);
+	choose();
+	step(1200);
+	CHECK(changed() != before);
+	choose();
+	CHECK(!in_menu());
+	hold("up", "ly=1", true); step(500); hold("up", "ly=1", false); step(1500);
+	const float x2 = ol_player.x, z2 = ol_player.z;
+	power();
+	ended();
+	start("continue after the power button");
+	choose();
+	step(1500);
+	CHECK(level_is("HIDEOUT") && hypotf(ol_player.x - x2, ol_player.z - z2) < 0.1f);
+	// The dead do not save: the row is passed over
+	ol_me.health = 0.01f;
+	ol_hurt(50, 1, true);
+	step(300);
+	open_menu();
+	shot("own-dead");
+	down(PAUSE_END - 1);
+	choose();
+	step(400);
+	CHECK(in_menu());
+	power();
+	ended();
+	// A damaged picture does no harm, a damaged game says so
+	FILE* f = fopen(OL_GAME_DIR "/save2.ols", "r+b");
+	fseek(f, -5000, SEEK_END); fputs("damage", f); fclose(f);
+	CHECK(!ol_save_picture(OL_GAME_DIR "/save2.ols", picture));
+	CHECK(ol_save_load(OL_GAME_DIR "/save2.ols"));
+	ol_game_free();
+	f = fopen(OL_GAME_DIR "/save0.ols", "r+b");
+	fseek(f, 5000, SEEK_SET); fputs("damage", f); fclose(f);
+	remove(OL_GAME_DIR "/save2.ols");
+	start("a damaged savegame");
+	choose();
+	step(1000);
+	CHECK(in_menu());
+	shot("own-damaged");
+	choose();
+	step(300);
+	CHECK(in_menu() && !s_app_done);
+	power();
+	ended();
+	delete picture;
+	clean();
+	// Those that 0.1.0 wrote, when they are there: with their words for a picture
+	if (!s_by_pad && !access("0.1.0/HIDEOUT.ols", F_OK))
+	{
+		for (int i = 0; i < ol_level_count; i++)
+		{
+			check(ol_save_load((std::string("0.1.0/") + ol_levels[i].file + ".ols").c_str()), ol_levels[i].file, __LINE__);
+			ol_game_free();
+		}
+	}
+}
+
+static bool copy(const char* from, const char* to, long most)
+{
+	FILE *in = fopen(from, "rb"), *out = fopen(to, "wb");
+	if (!in || !out) { printf("no %s\n", in ? to : from); exit(2); }
+	for (int c; most-- && (c = fgetc(in)) != EOF;) { fputc(c, out); }
+	fclose(in);
+	return !fclose(out);
+}
+
+static void films(void)
+{
+	clean();
+	mkdir(OL_GAME_DIR "/films", 0777);
+	for (const char* n : { "op_cr", "in_shb", "she_tob", "toe_trb", "rae" }) { remove((std::string(OL_GAME_DIR "/films/") + n + ".avi").c_str()); }
+	// The first film is cut off, the second whole, the third is not there.
+	copy("outlaws/some.avi", OL_GAME_DIR "/films/op_cr.avi", 1500000);
+	copy("outlaws/some.avi", OL_GAME_DIR "/films/in_shb.avi", -1);
+	FILE* f = fopen(OL_GAME_DIR "/films/in_shb.srt", "w");
+	fputs("1\n00:00:01,000 --> 00:00:03,000\nWho goes there? This is a long line of words, longer than the picture is wide, so that it must be broken in two.\nSpeak up.\n\n", f);
+	fclose(f);
+	s_decoded = 0;
+	start("the story with films");
+	choose();
+	choose();
+	step(2500);
+	CHECK(in_menu() && s_decoded > 5 && s_log.find("not whole") != std::string::npos);
+	CHECK(exists("save0.ols"));
+	CHECK(s_loudest > 300);
+	shot("film");
+	const std::vector<uint16_t> with_words = s_last;
+	step(3300);
+	CHECK(in_menu() && s_last != with_words);  // the words went, and the line how to go on
+	shot("film-later");
+	step(2700);
+	CHECK(!in_menu() && level_is("HIDEOUT"));
+	CHECK(s_decoded >= 80 && s_decoded <= 83);
+	CHECK(s_log.find("film: ") != std::string::npos);
+	ol_inf_host.level_event("END_LEVEL");
+	step(3500);
+	s_decoded = 0;
+	press("space left", "rt");
+	step(1200);
+	CHECK(level_is("TOWN") && s_decoded == 0);  // no film: at once
+	// Skipped, and what skipped it does nothing in the game
+	copy("outlaws/some.avi", OL_GAME_DIR "/films/toe_trb.avi", -1);
+	ol_inf_host.level_event("END_LEVEL");
+	step(3500);
+	press("space left", "rt");
+	step(2000);
+	CHECK(in_menu() && s_decoded > 5);
+	press("up", "up");
+	CHECK(in_menu());
+	s_fires = s_jumps = s_uses = 0;
+	hold("enter", "a", true);
+	step(600);
+	CHECK(level_is("TRAIN") && s_jumps == 0 && s_uses == 0 && s_fires == 0);
+	hold("enter", "a", false);
+	// Off in the options
+	open_menu();
+	down(PAUSE_OPTIONS);
+	choose();
+	down(2);
+	choose();
+	choose();
+	CHECK(setting("films") == "0");
+	back();
+	back();
+	back();
+	CHECK(!in_menu());
+	copy("outlaws/some.avi", OL_GAME_DIR "/films/rae.avi", -1);
+	leave_from_game();
+	// Damage in the middle: the film ends there, the game goes on. The power button leaves.
+	clean();
+	f = fopen(OL_GAME_DIR "/films/in_shb.avi", "r+b");
+	fseek(f, 1000000, SEEK_SET);
+	for (int i = 0; i < 200000; i++) { fputc(i * 7 & 255, f); }
+	fclose(f);
+	start("a damaged film");
+	choose();
+	choose();
+	step(9000);
+	CHECK(level_is("HIDEOUT"));
+	leave_from_game();
+	copy("outlaws/some.avi", OL_GAME_DIR "/films/in_shb.avi", -1);
+	clean();
+	start("the power button in a film");
+	choose();
+	choose();
+	step(2000);
+	CHECK(in_menu());
+	power();
+	ended();
+	CHECK(s_left);
+	clean();
+	begin_level("the end of the story", 8);
+	ol_inf_host.level_event("END_LEVEL");
+	step(3500);
+	s_decoded = 0;
+	press("space left", "rt");
+	step(2000);
+	CHECK(in_menu() && s_decoded > 5);
+	step(7000);
+	CHECK(in_menu() && s_decoded >= 80);
+	shot("own-after-the-end");
+	power();
+	ended();
+	for (const char* n : { "op_cr", "in_shb", "she_tob", "toe_trb", "rae" }) { remove((std::string(OL_GAME_DIR "/films/") + n + ".avi").c_str()); }
+	remove(OL_GAME_DIR "/films/in_shb.srt");
+	rmdir(OL_GAME_DIR "/films");
+	clean();
+}
+
+static void mouse(int x, int y)  // moves by so much
+{
+	s_usb.mouse_seen = true;
+	s_usb.mouse_x += x;
+	s_usb.mouse_y += y;
+	step(60);
+}
+static void mouse_to(int x, int y)
+{
+	mouse(-2000, -2000);
+	mouse(x, y);
+}
+static void button(int bits)
+{
+	s_usb.mouse.buttons.val = uint8_t(bits);
+	s_usb.mouse_pressed = uint8_t(bits);
+	step(60);
+	s_usb.mouse.buttons.val = 0;
+	step(60);
+}
+static void by_mouse(void)
+{
+	s_by_pad = false;
+	clean();
+	start("by the mouse alone");
+	s_usb.mouse_seen = true;
+	step(100);
+	mouse_to(276, 390);  // OPTIONS
+	shot("mouse-start");
+	button(1);
+	mouse_to(513, 212);  // VOLUME
+	button(1);
+	mouse_to(80 + 246 + 173, 294);
+	button(1);
+	CHECK(ol_volume() == 60 && setting("effects") == "100");
+	shot("mouse-volumes");
+	s_usb.mouse.buttons.val = 1;  // drag
+	mouse(173, 0);
+	s_usb.mouse.buttons.val = 0;
+	step(50);
+	mouse_to(620, 436);
+	button(1);
+	CHECK(setting("effects") == "100" && setting("movie") == "80" && setting("music") == "50");
+	button(2);  // back
+	mouse_to(276, 335);  // CHOOSE A LEVEL
+	button(1);
+	mouse_to(500, 224);  // the first extra one
+	button(1);
+	shot("mouse-difficulty");
+	mouse_to(506, 310);  // UGLY
+	shot("mouse-ugly");
+	button(1);
+	step(1500);
+	CHECK(level_is("TOWNEX"));
+	CHECK(ol_level.difficulty == OL_UGLY);
+	CHECK(s_fires == 0);
+	power();
+	ended();
+	clean();
+}
+
 int main(int argc, char** argv)
 {
 	setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -1054,20 +1488,21 @@ int main(int argc, char** argv)
 	s_pictures = argc > 2 ? argv[2] : nullptr;
 	if (!ol_video_start()) { return 1; }
 	ol_input_start();
+	s_art = ol_files_open(OL_GAME_DIR) && ol_file_exists("NMM.PCX");
 	for (int by = 0; by < 2; by++)
 	{
 		s_by_pad = by;
-		list_and_menu();
+		if (s_art) { own_menus(); own_saves(); films(); }
+		else { list_and_menu(); savegames(); other_versions(); }
 		quick_menu();
 		every_key();
 		death_and_next();
-		savegames();
-		other_versions();
 		start_check();
 		power_button();
 		without_files();
 		measuring();
 	}
+	if (s_art) { by_mouse(); }
 	printf("%d checks, %d failed\n", s_checks, s_failed);
 	fflush(stdout);
 	_exit(s_failed != 0);

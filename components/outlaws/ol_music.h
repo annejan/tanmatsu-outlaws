@@ -6,6 +6,7 @@
 // Three sides: the game says what to play, a slow task of the platform reads
 // and decodes ahead, the mixer takes what is ready.
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 #ifdef __cplusplus
 void ol_music_open(const char* folder, int rate);  // the game's folder; before the task starts
@@ -17,6 +18,7 @@ extern "C" {
 bool ol_music_work(void);
 void ol_music_mix(int16_t* stereo, int frames);    // adds to what is there
 void ol_music_volume(int percent);
+void ol_music_hold(bool on);                       // for a film: silence, then on where it was
 bool ol_music_there(void);                         // a track was found
 void ol_music_stats(unsigned* gaps, unsigned* worked_us);  // since the last call
 #ifdef __cplusplus

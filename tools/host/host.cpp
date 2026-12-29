@@ -32,6 +32,7 @@
 #include "ol_bench.h"
 #include "ol_enemy.h"
 #include "ol_files.h"
+#include "ol_film.h"
 #include "ol_game.h"
 #include "ol_inf.h"
 #include "ol_level.h"
@@ -385,7 +386,7 @@ static void menu(const char* look)
 		}
 	}
 	else if (!strcmp(look, "volumes")) { p.look = OL_LOOK_VOLUMES; p.title = ol_word(7600, ""); int n = 90; for (int w : { 5109, 5110, 5111, 5112, 5113 }) { p.rows.push_back({ ol_word(w, ""), "", n -= 13 }); } rows({ ol_word(7601, "") }); p.pointer_x = 500; p.pointer_y = 300; }
-	else if (!strcmp(look, "options")) { p.look = OL_LOOK_OPTIONS; p.title = ol_word(7500, ""); p.rows = { { "DISABLE CUTSCENES", "OFF" }, { "SUBTITLES", "ON" }, { "PICTURES A SECOND", "OFF" }, { ol_word(7711, ""), "" } }; p.row = 1; }
+	else if (!strcmp(look, "options")) { p.look = OL_LOOK_OPTIONS; p.title = ol_word(7500, ""); p.rows = { { "DISABLE CUTSCENES", "OFF" }, { "SUBTITLES", "ON" }, { "PICTURES A SECOND", "OFF" }, { "SCREEN SIZE 400 X 240", "1" }, { ol_word(7711, ""), "" } }; p.row = 1; }
 	else if (!strcmp(look, "levels")) { p.look = OL_LOOK_LEVELS; p.title = ol_word(5107, ""); for (int i = 0; i < ol_level_count; i++) { p.rows.push_back({ ol_levels[i].title, "" }); } p.split = ol_campaign_count; rows({ ol_word(6013, "") }); p.row = 3; }
 	else { p.look = OL_LOOK_PAPER; p.title = ol_word(900, ""); p.note = "The hideout"; p.row = -1; }
 	ol_menu_draw(page, p);
@@ -394,6 +395,42 @@ static void menu(const char* look)
 	fprintf(f, "P6\n%d %d\n255\n", int(OL_PAGE_W), int(OL_PAGE_H));
 	for (uint16_t c : page) { const uint8_t rgb8[3] = { uint8_t((c >> 11) * 255 / 31), uint8_t((c >> 5 & 63) * 255 / 63), uint8_t((c & 31) * 255 / 31) }; fwrite(rgb8, 1, 3, f); }
 	fclose(f);
+}
+
+// movie <file>: all of it as fast as it goes. Its sound to film.raw, its words
+// and every 100th picture to files.
+static void movie(std::string path)
+{
+	path.resize(std::min(path.size(), path.find_last_not_of("\r\n ") + 1));
+	if (!ol_film_open(path.c_str(), 44100)) { ol_log("film: refused"); return; }
+	FILE* raw = fopen((s_out + "/film.raw").c_str(), "wb");
+	int pictures = 0;
+	unsigned long frames = 0;
+	float late = 0;
+	std::string words;
+	while (raw && !ol_film_ended())
+	{
+		while (ol_film_work()) {}
+		int16_t block[512 * 2] = {};
+		ol_film_mix(block, 512);
+		fwrite(block, 4, 512, raw);
+		frames += 512;
+		const float away = fabsf(float(frames) / 44100 - ol_film_seconds());
+		if (away > 0.05f) { ol_sleep_ms(10); } else { late = std::max(late, away); }  // the sound is over: by the clock
+		size_t size;
+		const uint8_t* jpg = ol_film_picture(&size);
+		if (jpg && pictures++ % 100 == 0)
+		{
+			char name[40];
+			snprintf(name, sizeof name, "/film%04d.jpg", pictures - 1);
+			if (FILE* f = fopen((s_out + name).c_str(), "wb")) { fwrite(jpg, 1, size, f); fclose(f); }
+		}
+		if (words != ol_film_words()) { words = ol_film_words(); if (!words.empty()) { printf("  %.2f %s\n", ol_film_seconds(), words.c_str()); } }
+		if (frames > 44100u * 900) { ol_log("film: no end"); break; }
+	}
+	if (raw) { fclose(raw); }
+	printf("film: %d pictures, %.2f s, the sound at most %.3f s away\n", pictures, float(frames) / 44100, late);
+	ol_film_close();
 }
 
 int main(int argc, char** argv)
@@ -487,6 +524,7 @@ int main(int argc, char** argv)
 		}
 		else if (!strcmp(cmd, "again")) { ol_game_again(); eye(); status("again"); }
 		else if (!strcmp(cmd, "sound")) { ol_sound_open(22050); s_wav = fopen((s_out + "/" + name).c_str(), "wb"); }
+		else if (!strcmp(cmd, "movie")) { movie(line + 6); }
 		else if (!strcmp(cmd, "music"))  // music <level's script or trk02a> <seconds> <file.raw>
 		{
 			float seconds = 1;

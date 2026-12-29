@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "ol_badge.h"
+#include "ol_film.h"
 #include "ol_music.h"
 #include "ol_sound.h"
 #include "tpk_audio.h"
@@ -26,6 +27,7 @@ static void fill(int16_t* samples, int frames) {
     const int64_t start = esp_timer_get_time();
     ol_sound_mix(samples, frames);
     ol_music_mix(samples, frames);
+    ol_film_mix(samples, frames);
     const uint32_t spent = (uint32_t)(esp_timer_get_time() - start);
     total_us             = total_us + spent;
     if (spent > longest_us) {

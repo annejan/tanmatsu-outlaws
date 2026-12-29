@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// What the player meets on the badge: the start menu, the game, the menu in
-// it, the savegames.
+// The app on the badge: levels one after the other, with the menus, the films
+// and the savegames around them.
 //
 // Two files in the game's folder start something else, once. autorun.txt, not
 // in a release: a script that measures (ol_bench.h). startcheck.txt, a number
@@ -13,7 +13,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <sys/stat.h>
 
+#include "ol_app.h"
 #include "ol_badge.h"
 #include "ol_enemy.h"
 #include "ol_bench.h"
@@ -21,39 +23,14 @@
 #include "ol_game.h"
 #include "ol_inf.h"
 #include "ol_level.h"
+#include "ol_menu.h"
 #include "ol_music.h"
 #include "ol_port.h"
-#include "ol_save.h"
 #include "ol_sound.h"
+#include "ol_story.h"
 #include "ol_things.h"
 
 namespace {
-
-struct Size { int w, h; float aspect; const char* name; };
-const Size s_sizes[] = { { 400, 240, 1, "400 x 240" }, { 320, 192, 1, "320 x 192" }, { 400, 200, 1.2f, "400 x 200" } };
-int s_size;
-bool s_show_speed = true;
-
-void set_size(void)
-{
-	const Size& s = s_sizes[s_size];
-	ol_video_size(s.w, s.h);
-	ol_render_size(s.w, s.h, s.aspect);
-}
-
-void message(const char* head, const char* text)
-{
-	ol_log("%s", head);
-	if (ol_pages_open()) { tpk_menu_ask(OL_TITLE, head, text, nullptr); }
-}
-
-void wait_page(const char* what, const char* note)
-{
-	if (!ol_pages_open()) { return; }
-	tpk_menu_note(note, false);
-	tpk_menu_list_show(what, nullptr, 0, -1);
-	tpk_menu_note(nullptr, false);
-}
 
 bool turn(void)
 {
@@ -154,6 +131,9 @@ bool controls(OlControls& out, float seconds)
 	int dx, dy;
 	uint8_t buttons;
 	ol_mouse(&dx, &dy, &buttons);
+	static uint8_t mouse_old;  // as s_pad_old, for a click in a menu
+	mouse_old = uint8_t(buttons & (s_pad_anew ? 0xff : mouse_old));
+	buttons = uint8_t(buttons & ~mouse_old);
 	ol_pad(&pad);
 	bool down[OL_KEY_COUNT], hit[OL_KEY_COUNT];
 	for (int i = 0; i < OL_KEY_COUNT; i++)
@@ -192,222 +172,39 @@ bool controls(OlControls& out, float seconds)
 	return hit[OL_KEY_MENU];
 }
 
-enum Next { GO_ON, START_MENU, NEW_GAME, LOAD, AGAIN, NEXT_LEVEL, LEAVE };
-
-// ---- What the player sets, kept in outlaws.cfg ---------------------------------
-
-const char* const s_hard_names[] = { "good", "bad", "ugly" };  // the game's own words
-const uint32_t s_hard_bits[] = { OL_GOOD, OL_BAD, OL_UGLY };
-int s_hard = 1, s_last_level;
-int s_music = 50;
-char s_music_text[8];
-void music_set(int percent) { s_music = percent < 0 ? 0 : percent > 100 ? 100 : percent; ol_music_volume(s_music); }
-
-void settings_load(void)
+void show_films(const char* before_level)
 {
-	FILE* file = fopen(OL_GAME_DIR "/outlaws.cfg", "r");
-	if (!file) { return; }
-	char line[80], name[32];
-	int value;
-	while (fgets(line, sizeof line, file))
-	{
-		if (sscanf(line, "%31s %d", name, &value) != 2) { continue; }
-		if (!strcmp(name, "volume")) { ol_volume_set(value); }
-		else if (!strcmp(name, "music")) { music_set(value); }
-		else if (!strcmp(name, "picture") && value >= 0 && value < int(sizeof(s_sizes) / sizeof(*s_sizes))) { s_size = value; }
-		else if (!strcmp(name, "speed")) { s_show_speed = value != 0; }
-		else if (!strcmp(name, "difficulty") && value >= 0 && value < 3) { s_hard = value; }
-		else if (!strcmp(name, "level") && value >= 0 && value < ol_level_count) { s_last_level = value; }
-	}
-	fclose(file);
-}
-void settings_save(void)
-{
-	FILE* file = fopen(OL_GAME_DIR "/outlaws.cfg", "w");
-	if (!file) { return; }
-	fprintf(file, "volume %d\nmusic %d\npicture %d\nspeed %d\ndifficulty %d\nlevel %d\n", ol_volume(), s_music, s_size, int(s_show_speed), s_hard, s_last_level);
-	fclose(file);
-}
-
-enum { ROW_VOLUME, ROW_MUSIC, ROW_PICTURE, ROW_SPEED, ROW_HARD };
-void option_row(tpk_row_t& row, int which)
-{
-	switch (which)
-	{
-	case ROW_VOLUME: row = { "Sound", ol_volume_text(), true, ol_volume() == 0, "The volume keys do the same" }; break;
-	case ROW_MUSIC:
-		snprintf(s_music_text, sizeof s_music_text, "%d", s_music);
-		row = { "Music", s_music ? s_music_text : "off", true, s_music == 0, "Needs the tracks in the folder " OL_FOLDER "/music" };
-		break;
-	case ROW_PICTURE: row = { "Picture", s_sizes[s_size].name, true, false, "How many pixels are drawn: fewer is faster" }; break;
-	case ROW_SPEED: row = { "Pictures a second", s_show_speed ? "shown" : "off", true, !s_show_speed, nullptr }; break;
-	default: row = { "Difficulty", s_hard_names[s_hard], true, false, "For the next game or level that you start here" }; break;
-	}
-}
-void option_change(int which, int by)
-{
-	const int n = int(sizeof(s_sizes) / sizeof(*s_sizes));
-	switch (which)
-	{
-	case ROW_VOLUME: ol_volume_step(by); break;
-	case ROW_MUSIC: music_set(s_music + by * 10); break;
-	case ROW_PICTURE: s_size = (s_size + by + n) % n; break;
-	case ROW_SPEED: s_show_speed = !s_show_speed; break;
-	default: s_hard = (s_hard + by + 3) % 3; break;
-	}
-	settings_save();
-}
-
-// ---- Savegames: save0 is written by the game itself, the others by the player ----
-
-const int SAVES = 9;
-std::string save_path(int n) { return std::string(OL_GAME_DIR "/save") + char('0' + n) + ".ols"; }
-std::string s_load;  // what LOAD loads
-
-const char* title_of(const char* level)
-{
-	for (int i = 0; i < ol_level_count; i++) { if (!strcasecmp(ol_levels[i].file, level)) { return ol_levels[i].title; } }
-	return level;
-}
-
-struct Saves {
-	OlSaveInfo info[SAVES] = {};
-	OlSaveKind kind[SAVES];
-	std::string text[SAVES];
-	int newest = -1;
-	uint32_t number = 0;  // for the next one
-	Saves()
-	{
-		for (int i = 0; i < SAVES; i++)
-		{
-			kind[i] = ol_save_info(save_path(i).c_str(), &info[i]);
-			if (kind[i] != OL_SAVE_GOOD) { text[i] = kind[i] == OL_SAVE_NONE ? "(empty)" : "(of another version)"; continue; }
-			int hard = 0;
-			while (hard < 2 && s_hard_bits[hard] != info[i].difficulty) { hard++; }
-			text[i] = std::string(title_of(info[i].level)) + ", " + s_hard_names[hard] + ", " + std::to_string(info[i].seconds / 60) + " min";
-			if (newest < 0 || info[i].number > info[newest].number) { newest = i; }
-			if (info[i].number >= number) { number = info[i].number + 1; }
-		}
-	}
-};
-
-bool can_save(void) { return ol_level.player && !ol_me.dead && ol_game_state() == OL_PLAYS; }
-
-// So that "Go on" of the start menu goes on from here.
-void save_by_itself(void)
-{
-	if (!can_save()) { return; }
-	const Saves saves;
-	// Nobody chose to write over a game of another version: it goes aside.
-	if (saves.kind[0] == OL_SAVE_OTHER) { rename(save_path(0).c_str(), OL_GAME_DIR "/save0-other.ols"); }
-	ol_save_write(save_path(0).c_str(), saves.number);
-}
-
-// CHOOSE: done, BACK, or CLOSE. For saving without the game's own place.
-tpk_did_t choose_save(bool to_save)
-{
-	const Saves saves;
-	const int first = to_save ? 1 : 0;
-	// Loading begins at the newest one, saving at a free place or the oldest one.
-	int row = to_save ? 0 : saves.newest < 0 ? 0 : saves.newest;
-	for (int i = 1; to_save && i < SAVES; i++)
-	{
-		if (saves.kind[i] == OL_SAVE_NONE) { row = i - first; break; }
-		if (saves.kind[i] == OL_SAVE_GOOD && saves.info[i].number < saves.info[row + first].number) { row = i - first; }
-	}
-	for (;;)
-	{
-		static const char* const names[SAVES] = { "Automatic", "Place 1", "Place 2", "Place 3", "Place 4", "Place 5", "Place 6", "Place 7", "Place 8" };
-		tpk_row_t rows[SAVES];
-		for (int i = first; i < SAVES; i++)
-		{
-			rows[i - first] = { names[i], saves.text[i].c_str(), false, saves.kind[i] != OL_SAVE_GOOD, i ? nullptr : "Written at the start of a level and when you leave the game" };
-		}
-		const tpk_did_t did = tpk_menu_list(to_save ? "Save the game" : "Load a game", rows, SAVES - first, &row);
-		if (did == TPK_CLOSE || ol_leaving()) { return TPK_CLOSE; }
-		if (did == TPK_BACK) { return did; }
-		if (did != TPK_CHOOSE) { continue; }
-		const int at = row + first;
-		if (!to_save)
-		{
-			if (saves.kind[at] != OL_SAVE_GOOD)
-			{
-				tpk_menu_note(saves.kind[at] == OL_SAVE_NONE ? "There is no game in this place" : "This version cannot read that game", true);
-				continue;
-			}
-			s_load = save_path(at);
-			return did;
-		}
-		if (saves.kind[at] != OL_SAVE_NONE && tpk_menu_ask("Save the game", "Write over this game?", saves.text[at].c_str(), "Yes, write over it") != TPK_CHOOSE) { continue; }
-		wait_page("Save the game", "Saving");
-		const bool ok = ol_save_write(save_path(at).c_str(), saves.number);
-		tpk_menu_note(ok ? "Saved" : "NOT saved: is the card full?", !ok);
-		return did;
-	}
-}
-
-Next pause_menu(void)
-{
-	if (!ol_pages_open()) { return GO_ON; }
-	s_pad_anew = true;
-	int row = 0;
-	enum { GO, SAVE, LOADS, OPTIONS, START_AGAIN = OPTIONS + 4, TO_START, KEYS, OUT, ROWS };
-	for (;;)
-	{
-		tpk_row_t rows[ROWS] = {};
-		rows[GO] = { "Go on", nullptr, false, false, nullptr };
-		rows[SAVE] = { "Save the game", can_save() ? nullptr : "not now", false, true, nullptr };
-		rows[LOADS] = { "Load a game", nullptr, false, false, nullptr };
-		for (int i = 0; i < 4; i++) { option_row(rows[OPTIONS + i], i); }
-		rows[START_AGAIN] = { "Start this level again", nullptr, false, false, nullptr };
-		rows[TO_START] = { "Back to the start menu", nullptr, false, false, "The game is saved by itself" };
-		rows[KEYS] = { "Keys", nullptr, false, false, nullptr };
-		rows[OUT] = { "Leave the game", nullptr, false, false, "The game is saved by itself" };
-		const tpk_did_t did = tpk_menu_list("Outlaws", rows, ROWS, &row);
-		if (did == TPK_BACK || did == TPK_CLOSE) { return GO_ON; }
-		if (row >= OPTIONS && row < OPTIONS + 4) { option_change(row - OPTIONS, did == TPK_LEFT ? -1 : 1); continue; }
-		if (did != TPK_CHOOSE) { continue; }
-		switch (row)
-		{
-		case GO: return GO_ON;
-		case SAVE:
-			if (!can_save()) { break; }
-			switch (choose_save(true)) { case TPK_CHOOSE: row = GO; break; case TPK_CLOSE: return GO_ON; default: break; }
-			break;
-		case LOADS:
-			switch (choose_save(false)) { case TPK_CHOOSE: return LOAD; case TPK_CLOSE: return GO_ON; default: break; }
-			break;
-		case START_AGAIN: return AGAIN;
-		case TO_START: return START_MENU;
-		case KEYS: if (tpk_menu_keys() == TPK_CLOSE) { return GO_ON; } break;
-		default: return LEAVE;
-		}
-	}
+	if (!s_set.films) { return; }
+	for (const std::string& name : ol_story_films(before_level)) { if (!ol_leaving()) { film_show(name); } }
 }
 
 // how: LOAD, AGAIN (with what was in the pockets when this level began), or
 // anything else for a level from its start.
 Next play_level(Next how)
 {
-	const OlLevelName& level = ol_levels[s_last_level];
-	wait_page(level.title, "Loading");
+	const OlLevelName& level = ol_levels[s_set.level];
+	wait_page(level.title, true);
 	if (how == LOAD)
 	{
 		if (!ol_save_load(s_load.c_str()))
 		{
-			message("This game cannot be loaded", "The file is damaged, or it was made with other files of the game.");
+			message(ol_word(6112, "This game cannot be loaded"), "The file is damaged, or it was made with other files of the game.");
 			return START_MENU;
 		}
-		for (int i = 0; i < ol_level_count; i++) { if (ol_level.name == ol_levels[i].file) { s_last_level = i; } }
+		for (int i = 0; i < ol_level_count; i++) { if (ol_level.name == ol_levels[i].file) { s_set.level = i; } }
 	}
-	else if (!(how == AGAIN ? ol_game_again() : ol_game_level(level.file, s_hard_bits[s_hard])))
+	else if (!(how == AGAIN ? ol_game_again() : ol_game_level(level.file, s_hard_bits[s_set.hard])))
 	{
-		message("This level is not on the card", "Copy the game's files again: README.md tells which.");
+		message(ol_word(6110, "This level is not on the card"), "Copy the game's files again: README.md tells which.");
 		return START_MENU;
 	}
 	if (how != LOAD && how != AGAIN) { save_by_itself(); }
 	settings_save();
+	// The level is there and saved: who leaves during the film goes on behind it.
+	if (how == NEW_STORY && s_set.films) { film_show("op_cr"); }  // the opening credits: not in the list
+	if (how == NEW_STORY || how == NEXT_LEVEL) { show_films(level.file); }
 	set_size();
+	ol_menu_close();
 	ol_pages_close();
 	s_pad_anew = true;
 	uint64_t last = ol_time_us(), second = last;
@@ -424,10 +221,12 @@ Next play_level(Next how)
 		OlControls in;
 		if (controls(in, seconds))
 		{
+			s_pad_anew = true;
 			const Next next = pause_menu();
 			if (next != GO_ON) { return next; }
 			if (ol_volume_changed()) { settings_save(); }
 			set_size();
+			ol_menu_close();
 			ol_pages_close();
 			line = last = ol_time_us();
 			ol_bench_begin(ol_level.name.c_str());
@@ -467,7 +266,7 @@ Next play_level(Next how)
 			pictures = 0;
 		}
 		const uint8_t* rgb = ol_game_palette();
-		if (s_show_speed) { number(speed, 4, 4, s_sizes[s_size].w, brightest(rgb)); }
+		if (s_set.speed) { number(speed, 4, 4, s_sizes[s_set.size].w, brightest(rgb)); }
 		ol_video_show(ol_frame, rgb);
 		// The panel shows 60 a second.
 		const uint64_t spent = ol_time_us() - now;
@@ -482,73 +281,11 @@ Next play(Next how)
 	if (next == START_MENU || next == LEAVE)
 	{
 		// The power button leaves no time for a page.
-		if (!ol_leaving() && can_save()) { wait_page("Outlaws", "Saving"); }
+		if (!ol_leaving() && can_save()) { wait_page("Outlaws", false); }
 		save_by_itself();
 		ol_game_free();
 	}
 	return next;
-}
-
-// ---- The start -----------------------------------------------------------------
-
-tpk_did_t choose_level(void)
-{
-	int row = s_last_level;
-	static tpk_row_t rows[40];
-	for (;;)
-	{
-		int n = 0;
-		for (; n < ol_level_count && n < 40; n++)
-		{
-			const bool there = ol_file_exists((std::string(ol_levels[n].file) + ".LVT").c_str());
-			rows[n] = { ol_levels[n].title, there ? (n < ol_campaign_count ? nullptr : "extra") : "not on the card", false, true, nullptr };
-		}
-		const tpk_did_t did = tpk_menu_list("Choose a level", rows, n, &row);
-		if (did == TPK_CLOSE || ol_leaving()) { return TPK_CLOSE; }
-		if (did == TPK_BACK) { return did; }
-		if (did == TPK_CHOOSE) { s_last_level = row; return did; }
-	}
-}
-
-Next start_menu(void)
-{
-	if (!ol_pages_open()) { return LEAVE; }
-	ol_music_track("trk03a");  // as in the original
-	enum { GO, NEW, LOADS, LEVEL, OPTIONS, KEYS = OPTIONS + 5, OUT, ROWS };
-	const Saves saves;
-	int row = saves.newest < 0 ? NEW : GO;
-	for (;;)
-	{
-		tpk_row_t rows[ROWS] = {};
-		rows[GO] = { "Go on", saves.newest < 0 ? "(no game yet)" : saves.text[saves.newest].c_str(), false, saves.newest < 0, "With the game that was saved last" };
-		rows[NEW] = { "New game", nullptr, false, false, nullptr };
-		rows[LOADS] = { "Load a game", nullptr, false, false, nullptr };
-		rows[LEVEL] = { "Choose a level", nullptr, false, false, "Any level, also the extra ones, with the first pockets" };
-		for (int i = 0; i < 5; i++) { option_row(rows[OPTIONS + i], i); }
-		rows[KEYS] = { "Keys", nullptr, false, false, nullptr };
-		rows[OUT] = { "Leave", nullptr, false, false, nullptr };
-		const tpk_did_t did = tpk_menu_list("Outlaws", rows, ROWS, &row);
-		if (did == TPK_CLOSE || ol_leaving()) { return LEAVE; }
-		if (did == TPK_BACK) { row = OUT; continue; }
-		if (row >= OPTIONS && row < KEYS) { option_change(row - OPTIONS, did == TPK_LEFT ? -1 : 1); continue; }
-		if (did != TPK_CHOOSE) { continue; }
-		switch (row)
-		{
-		case GO:
-			if (saves.newest < 0) { row = NEW; break; }
-			s_load = save_path(saves.newest);
-			return LOAD;
-		case NEW: s_last_level = 0; return NEW_GAME;
-		case LOADS:
-			switch (choose_save(false)) { case TPK_CHOOSE: return LOAD; case TPK_CLOSE: return LEAVE; default: break; }
-			break;
-		case LEVEL:
-			switch (choose_level()) { case TPK_CHOOSE: return NEW_GAME; case TPK_CLOSE: return LEAVE; default: break; }
-			break;
-		case KEYS: if (tpk_menu_keys() == TPK_CLOSE) { return LEAVE; } break;
-		default: return LEAVE;
-		}
-	}
 }
 
 }  // namespace
@@ -571,8 +308,9 @@ extern "C" void ol_app_run(bool card)
 	if (measure()) { return; }
 #endif
 	if (start_check()) { return; }
-	music_set(s_music);
 	settings_load();
+	struct stat films;
+	if (!stat(OL_GAME_DIR "/films", &films)) { ol_jpeg_open(); }
 	const int rate = ol_sound_out_start();
 	ol_sound_open(rate);
 	if (rate) { ol_music_open(OL_GAME_DIR, rate); }
@@ -581,12 +319,19 @@ extern "C" void ol_app_run(bool card)
 	{
 		if (next == NEXT_LEVEL)
 		{
-			if (s_last_level + 1 >= ol_campaign_count) { next = START_MENU; continue; }
-			s_last_level++;
+			if (s_set.level + 1 >= ol_campaign_count)
+			{
+				// Only the end of the campaign has films; an extra level has none.
+				if (s_set.level + 1 == ol_campaign_count) { show_films(""); }
+				next = START_MENU;
+				continue;
+			}
+			s_set.level++;
 		}
 		if (next == START_MENU) { next = start_menu(); continue; }
-		if (next == NEW_GAME) { ol_game_new(); }
+		if (next == NEW_GAME || next == NEW_STORY) { ol_game_new(); }
 		next = play(next);
 	}
+	ol_menu_close();
 	if (ol_volume_changed()) { settings_save(); }
 }

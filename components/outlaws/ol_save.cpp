@@ -40,6 +40,10 @@ uint32_t sum_of(const Head& h, const uint8_t* body)
 	return sum(body, h.size, sum((const uint8_t*)&h.edition, sizeof h - offsetof(Head, edition)));
 }
 
+// Behind the state, or not there.
+struct Behind { uint32_t magic, w, h, sum; };
+const uint32_t PICTURE = 0x3143504f;  // "OPC1"
+
 std::string beside(const char* path) { return std::string(path) + ".new"; }
 
 bool read_head(FILE* f, Head& h)
@@ -71,7 +75,7 @@ OlSaveKind ol_save_info(const char* path, OlSaveInfo* out)
 	return OL_SAVE_GOOD;
 }
 
-bool ol_save_write(const char* path, uint32_t number)
+bool ol_save_write(const char* path, uint32_t number, const OlSavePicture* picture)
 {
 	const uint64_t start = ol_time_us();
 	OlState s;
@@ -102,6 +106,11 @@ bool ol_save_write(const char* path, uint32_t number)
 	{
 		setvbuf(f, nullptr, _IONBF, 0);
 		ok = ok && fwrite(all, 1, sizeof h + s.at, f) == sizeof h + s.at;
+		if (picture)
+		{
+			const Behind b = { PICTURE, OL_SAVE_W, OL_SAVE_H, sum((const uint8_t*)picture, sizeof *picture) };
+			ok = ok && fwrite(&b, 1, sizeof b, f) == sizeof b && fwrite(picture, 1, sizeof *picture, f) == sizeof *picture;
+		}
 		ok = !fclose(f) && ok;
 	}
 	free(all);
@@ -109,6 +118,18 @@ bool ol_save_write(const char* path, uint32_t number)
 	if (ok) { remove(path); ok = !rename(fresh.c_str(), path); }
 	else if (f) { remove(fresh.c_str()); }
 	ol_log("save %s: %s, %u bytes in %u ms", path, ok ? "written" : "FAILED", unsigned(s.at), unsigned((ol_time_us() - start) / 1000));
+	return ok;
+}
+
+bool ol_save_picture(const char* path, OlSavePicture* out)
+{
+	FILE* f = open(path);
+	if (!f) { return false; }
+	Head h;
+	Behind b;
+	const bool ok = read_head(f, h) && !fseek(f, long(sizeof h + h.size), SEEK_SET) && fread(&b, 1, sizeof b, f) == sizeof b && b.magic == PICTURE && b.w == OL_SAVE_W && b.h == OL_SAVE_H &&
+	                fread(out, 1, sizeof *out, f) == sizeof *out && sum((const uint8_t*)out, sizeof *out) == b.sum;
+	fclose(f);
 	return ok;
 }
 

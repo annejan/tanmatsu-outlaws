@@ -182,7 +182,7 @@ void meters(Enemy& e, float confidence, float panic)
 void shout(const Enemy& e, const std::vector<std::string>& lines)
 {
 	if (lines.empty() || s_talk > 0 || away(e) > 200) { return; }
-	ol_sound_at(lines[ol_random_int(int(lines.size()))].c_str(), middle(e, 0.9f));
+	ol_sound_taunt(lines[ol_random_int(int(lines.size()))].c_str(), middle(e, 0.9f));
 	s_talk = 2.5f;
 }
 

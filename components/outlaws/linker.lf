@@ -17,6 +17,7 @@ archive: liboutlaws.a
 entries:
     if ESP_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
         * (ol_extram_bss)
+        ol_film (default)
         ol_input (default)
         ol_music (default)
         ol_sound (default)

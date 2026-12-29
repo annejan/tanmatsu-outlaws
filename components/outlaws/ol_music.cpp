@@ -56,6 +56,7 @@ std::atomic<uint32_t> s_head{ 0 }, s_tail{ 0 };
 std::atomic<bool> s_drop{ false };              // the mixer fades out and forgets the ring
 std::atomic<bool> s_playing{ false };
 std::atomic<int> s_percent{ 60 };
+std::atomic<bool> s_hold{ false };
 std::atomic<uint32_t> s_gaps{ 0 };
 
 void ask(const List& l)
@@ -236,6 +237,7 @@ extern "C" void ol_music_mix(int16_t* out, int frames)
 	if (!s_ring) { return; }
 	const uint32_t tail = s_tail.load(std::memory_order_relaxed), have = s_head.load(std::memory_order_acquire) - tail;
 	const bool drop = s_drop.load(std::memory_order_acquire);
+	if (s_hold && !drop) { return; }
 	const int n = int(std::min<uint32_t>(have, uint32_t(frames))), loud = s_percent * 256 / 100;
 	for (int i = 0; i < n; i++)
 	{
@@ -249,6 +251,7 @@ extern "C" void ol_music_mix(int16_t* out, int frames)
 }
 
 extern "C" void ol_music_volume(int percent) { s_percent = std::clamp(percent, 0, 100); }
+extern "C" void ol_music_hold(bool on) { s_hold = on; }
 extern "C" bool ol_music_there(void) { return s_there; }
 extern "C" void ol_music_stats(unsigned* gaps, unsigned* worked_us)
 {

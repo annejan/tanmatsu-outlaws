@@ -108,9 +108,9 @@ void ol_video_stop(void) { tpk_display_present_wait_ms(500); }
 
 // ---- The menu ----------------------------------------------------------------
 
-static uint16_t* page_picture(void) { return free_picture(pages, 2); }
+uint16_t* ol_page(void) { return free_picture(pages, 2); }
 
-static void page_show(const uint16_t* picture) { tpk_display_present_async(picture); }
+void ol_page_show(const uint16_t* picture) { tpk_display_present_async(picture); }
 
 static const tpk_key_row_t key_rows[] = {
     {"Walk", "Arrows, W and S", "Left stick"},
@@ -132,10 +132,15 @@ static const tpk_key_row_t key_rows[] = {
     {"Leave the game", "Power button", "In the menu"},
 };
 
+const tpk_key_row_t* ol_key_rows(int* count) {
+    *count = sizeof(key_rows) / sizeof(key_rows[0]);
+    return key_rows;
+}
+
 static tpk_menu_config_t config = {
     .machine   = OL_TITLE,
-    .picture   = page_picture,
-    .show      = page_show,
+    .picture   = ol_page,
+    .show      = ol_page_show,
     .volume    = ol_volume_step,
     .idle      = ol_progress,
     .keys      = key_rows,

@@ -16,12 +16,14 @@ void ol_sound_free(bool all);               // stop all; forget those that are n
 unsigned ol_sound_bytes(void);
 void ol_sound(const char* wav, float volume = 1);                 // in the head
 void ol_sound_at(const char* wav, OlPoint where, float volume = 1);
+void ol_sound_taunt(const char* wav, OlPoint where);  // what an outlaw calls
 void ol_sound_loop(const char* wav, int owner, OlPoint where, bool on);
 void ol_sound_ear(OlPoint where, float yaw);  // every tick
 bool ol_sound_playing(const char* wav);
 extern "C" {
 #endif
 void ol_sound_volume(int percent);
+void ol_sound_volumes(int effects, int taunts);  // percent of that
 void ol_sound_mix(int16_t* stereo, int frames);
 #ifdef __cplusplus
 }

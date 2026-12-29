@@ -29,6 +29,8 @@ LEVELS = ["HIDEOUT", "TOWN", "TRAIN", "CANYON", "MILL", "SIMMS", "MINER", "CLIFF
           "TOWNEX", "CIVLWAR1", "CIVLWAR2", "WHARF", "ICECAVES", "VILLA", "OFFICE"]
 TEXTS = {"LVT", "OBT", "INF", "ITM", "ATX", "PHY", "MSC", "RCS", "RCA", "TXT", "MSG", "LST"}
 WHOLE_TYPES = ("PHY", "LAF", "MSG", "RCS", "RCA", "MSC", "LST")  # small, for the whole game
+# The pictures of the game's own menus (ol_menu.cpp): no file names them.
+MENUS = ("NMM", "MD220C", "MC220", "LOADMENU", "SAVEMENU", "VOLUMES", "NC2", "SMD216", "PARCH1")
 SKIP = {"LVB", "OBB", "CHK", "RCM", "VER"}
 # How files name each other without a type.
 GUESS = {"LVT": ("PCX",), "ATX": ("PCX",), "OBT": ("ITM", "NWX"), "INF": ("WAV", "ITM"), "ITM": ("ITM", "WAV", "NWX", "PCX", "3DO"),
@@ -81,6 +83,8 @@ def pack(root, out, levels=(), sounds=True, without=()):
         for kind in ("LVT", "OBT", "INF", "ITM", "MSC", "PHY"):
             add(f"{level}.{kind}")
     if whole:
+        for name in MENUS:
+            add(name + ".PCX")
         for name in files:
             if name.endswith(tuple("." + t for t in WHOLE_TYPES)) or (name.endswith(".ITM") and name[0] in "IN"):
                 add(name)

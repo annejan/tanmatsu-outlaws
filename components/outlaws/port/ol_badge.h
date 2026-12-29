@@ -4,6 +4,7 @@
 // Outlaws on the Tanmatsu: what main/ and the files of port/ share.
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "tpk_menu.h"
 #ifdef __cplusplus
@@ -39,6 +40,15 @@ bool ol_video_start(void);
 void ol_video_stop(void);
 bool ol_pages_open(void);      // the menu's pictures; false: no memory
 void ol_pages_close(void);     // back to the game's pictures
+uint16_t* ol_page(void);       // while they are open: one of 800 x 480 that the panel does not hold
+void ol_page_show(const uint16_t* page);
+const tpk_key_row_t* ol_key_rows(int* count);  // what every key does
+
+// ol_jpeg.c
+void ol_jpeg_open(void);       // early, while there is internal memory
+void ol_jpeg_close(void);
+uint16_t* ol_jpeg_place(int w, int h, size_t* room);  // for a picture of whole blocks of 16 pixels; free() it
+bool ol_jpeg(const uint8_t* jpg, size_t size, int w, int h, uint16_t* out, size_t room);
 
 // ol_input.c
 enum {

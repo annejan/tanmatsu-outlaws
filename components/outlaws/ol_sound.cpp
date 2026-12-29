@@ -23,13 +23,14 @@ int s_rate;
 OlPoint s_ear;
 float s_ear_yaw;
 std::atomic<int> s_percent{ 100 };
+int s_effects = 100, s_taunts = 100;
 
 enum : int { FREE, PLAYS, ENDS };
 struct Voice {
 	std::atomic<int> state{ FREE };
 	const Wave* wave;
 	uint32_t at, step;             // 20.12
-	bool loop, placed;
+	bool loop, placed, taunt;
 	int owner;
 	OlPoint where;
 	float volume;
@@ -88,7 +89,7 @@ Wave* wave(const char* name)
 // by ear, not from the game: its own curve is not known.
 void place(Voice& v)
 {
-	float left = 1, right = 1, loud = v.volume;
+	float left = 1, right = 1, loud = v.volume * float(v.taunt ? s_taunts : s_effects) * 0.01f;
 	if (v.placed)
 	{
 		const float dx = v.where.x - s_ear.x, dy = v.where.y - s_ear.y, dz = v.where.z - s_ear.z;
@@ -106,7 +107,7 @@ void place(Voice& v)
 	v.right = int(std::clamp(loud * right, 0.f, 1.5f) * 256);
 }
 
-void start(const char* name, bool placed, OlPoint where, float volume, bool loop, int owner)
+void start(const char* name, bool placed, OlPoint where, float volume, bool loop, int owner, bool taunt = false)
 {
 	const Wave* w = wave(name);
 	if (!w) { return; }
@@ -119,6 +120,7 @@ void start(const char* name, bool placed, OlPoint where, float volume, bool loop
 	v.step = uint32_t((uint64_t(w->rate) << 12) / s_rate);
 	v.loop = loop;
 	v.placed = placed;
+	v.taunt = taunt;
 	v.where = where;
 	v.volume = volume;
 	v.owner = owner;
@@ -134,6 +136,8 @@ void ol_sound_load(const char* name, bool keep) { Wave* w = wave(name); if (w &&
 unsigned ol_sound_bytes(void) { return s_bytes; }
 void ol_sound(const char* name, float volume) { start(name, false, s_ear, volume, false, -1); }
 void ol_sound_at(const char* name, OlPoint where, float volume) { start(name, true, where, volume, false, -1); }
+void ol_sound_taunt(const char* name, OlPoint where) { start(name, true, where, 1, false, -1, true); }
+void ol_sound_volumes(int effects, int taunts) { s_effects = std::clamp(effects, 0, 100); s_taunts = std::clamp(taunts, 0, 100); }
 void ol_sound_volume(int percent) { s_percent = std::clamp(percent, 0, 200); }
 
 bool ol_sound_playing(const char* name)

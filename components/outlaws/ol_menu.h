@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-enum { OL_PAGE_W = 800, OL_PAGE_H = 480, OL_WINDOW_W = 282, OL_WINDOW_H = 214 };
+enum { OL_PAGE_W = 800, OL_PAGE_H = 480, OL_WINDOW_W = 282, OL_WINDOW_H = 214 };  // the window: as OL_SAVE_W, OL_SAVE_H
 
 enum OlLook {
 	OL_LOOK_TRAIN,    // the main menu
@@ -21,7 +21,7 @@ enum OlLook {
 	OL_LOOK_OPTIONS,  // values in boxes and a button
 	OL_LOOK_LEVELS,   // two lists: `split` rows in the first; a line for what is chosen; a button
 	OL_LOOK_KEYS,     // a table of three columns and a button
-	OL_LOOK_PAPER,    // only the title, for a wait
+	OL_LOOK_PAPER,    // for a wait, or a message with a row under it
 };
 struct OlRow {
 	std::string text, value;
@@ -46,4 +46,6 @@ void ol_menu_close(void);  // gives the memory back
 void ol_menu_draw(uint16_t* page, const OlPage& p);  // RGB565
 int  ol_menu_at(const OlPage& p, int x, int y);      // the row at a place of the page, -1: none
 int  ol_menu_percent_at(const OlPage& p, int row, int x);  // of a slider
+// Letters over a film: in the middle of the page, light with a dark edge.
+void ol_menu_words(uint16_t* page, const char* text, int bottom, bool small);
 const char* ol_word(int number, const char* otherwise);    // a line of LOCAL.MSG

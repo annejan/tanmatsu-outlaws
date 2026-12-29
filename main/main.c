@@ -10,7 +10,9 @@
 // record first, then the SD log, the build stamp and the report. A run after
 // a crash only reports it and goes back to the launcher.
 
+#include <stdlib.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include "bsp/device.h"
 #include "bsp/display.h"
@@ -19,6 +21,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nvs.h"
 #include "nvs_flash.h"
 #include "ol_badge.h"
 #include "tpk_crashlog.h"
@@ -41,11 +44,27 @@ static esp_err_t mount_sd_card(void) {
     return err;
 }
 
+// The time of a file on the card is that of the launcher's time zone.
+static void set_time_zone(void) {
+    char         zone[64];
+    size_t       size = sizeof(zone);
+    nvs_handle_t nvs;
+    if (nvs_open("system", NVS_READONLY, &nvs) != ESP_OK) {
+        return;
+    }
+    if (nvs_get_str(nvs, "tz", zone, &size) == ESP_OK && zone[0] != '\0') {
+        setenv("TZ", zone, 1);
+        tzset();
+    }
+    nvs_close(nvs);
+}
+
 void app_main(void) {
     const bool crashed = tpk_crashlog_pending();
 
     // Never erase NVS here: the launcher's settings (WiFi) live in it.
     nvs_flash_init();
+    set_time_zone();
 
     const bsp_configuration_t bsp_configuration = {
         .display =

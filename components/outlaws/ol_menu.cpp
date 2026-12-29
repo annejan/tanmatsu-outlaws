@@ -56,29 +56,54 @@ Ink ink(int r, int g, int b, int edge_r, int edge_g, int edge_b)
 	}
 	return out;
 }
-const Ink s_plain = ink(126, 26, 10, 38, 14, 4), s_chosen = ink(255, 214, 110, 60, 18, 4), s_dim = ink(112, 74, 26, 84, 52, 18),
-          s_head = ink(96, 20, 8, 30, 10, 2), s_small = ink(30, 6, 2, 0, 0, 0), s_small_dim = ink(110, 58, 20, 0, 0, 0);
+// Light letters with a dark edge: the dark red ones that the pictures ask for
+// could not be read on the small panel.
+const Ink s_plain = ink(246, 206, 140, 30, 10, 2), s_chosen = ink(255, 246, 120, 20, 4, 0), s_dim = ink(150, 104, 52, 40, 20, 6),
+          s_head = ink(150, 30, 12, 26, 8, 2);
 
 void put(int x, int y, uint16_t c) { if (x >= 0 && x < OL_PAGE_W && y >= 0 && y < OL_PAGE_H) { s_out[y * OL_PAGE_W + x] = c; } }
 
-// A font of one colour takes `ink`'s inside.
-int text(const OlFont& f, int x, int y, const std::string& t, const Ink& ink, bool one_colour = false, bool shadow = false)
+// A font of one colour takes the ink's inside and gets the edge around it.
+int text(const OlFont& f, int x, int y, const std::string& t, const Ink& ink, bool one_colour = false)
 {
-	if (one_colour && &ink == &s_chosen && !shadow) { text(f, x + 1, y + 1, t, s_small, true, true); }
-	for (char ch : t)
+	const int from = LEFT + x;
+	for (int pass = one_colour ? 0 : 1; pass < 2; pass++)
 	{
-		const OlGlyph g = f.glyph(ch);
-		for (int j = 0; g.px && j < g.h; j++)
+		int at = from;
+		for (char ch : t)
 		{
-			for (int i = 0; i < g.w; i++)
+			const OlGlyph g = f.glyph(ch);
+			for (int j = 0; g.px && j < g.h; j++)
 			{
-				const uint8_t v = g.px[j * g.w + i];
-				if (v) { put(LEFT + x + g.x + i, y + g.y + j, ink.shade[one_colour ? 6 : v < 9 ? v : 8]); }
+				for (int i = 0; i < g.w; i++)
+				{
+					const uint8_t v = g.px[j * g.w + i];
+					if (!v) { continue; }
+					const int px = at + g.x + i, py = y + g.y + j;
+					if (pass) { put(px, py, ink.shade[one_colour ? 7 : v < 9 ? v : 8]); continue; }
+					for (int k = 0; k < 9; k++) { put(px + k % 3 - 1, py + k / 3 - 1, ink.shade[1]); }
+				}
 			}
+			at += g.advance;
 		}
-		x += g.advance;
+		x = at - LEFT;
 	}
 	return x;
+}
+// Darker behind the chosen row, so that it is seen from far away.
+void shadow(const Box& b)
+{
+	for (int y = std::max(0, b.y); y < std::min<int>(OL_PAGE_H, b.y + b.h); y++)
+	{
+		for (int x = LEFT + b.x; x < LEFT + b.x + b.w; x++)
+		{
+			// The ends fade, by a pattern of points.
+			const int end = std::min(x - LEFT - b.x, LEFT + b.x + b.w - 1 - x);
+			if (end < 16 && (x * 7 + y * 11) % 16 >= end) { continue; }
+			uint16_t& p = s_out[y * OL_PAGE_W + x];
+			p = uint16_t((p >> 1 & 0x7bef) - (p >> 3 & 0x18e3));
+		}
+	}
 }
 // The letters' own height in a line, for the middle: from a capital.
 void in_box(const OlFont& f, const Box& b, const std::string& t, const Ink& ink, int align, bool one_colour)  // -1 left, 0 middle, 1 right
@@ -95,11 +120,26 @@ std::string fit(const OlFont& f, std::string t, int w)
 	return t + "...";
 }
 
+// Lines of a font of one colour, in the middle of the picture.
+int lines(const OlFont& f, int middle, int y, const std::string& all)
+{
+	for (size_t from = 0; from <= all.size();)
+	{
+		const size_t to = std::min(all.size(), all.find('\n', from));
+		in_box(f, { middle - 320, y, 640, f.height + 2 }, all.substr(from, to - from), s_plain, 0, true);
+		y += f.height + 2;
+		from = to + 1;
+	}
+	return y;
+}
+
 bool background(OlLook look)
 {
 	Menu& m = *s_menu;
 	const char* pcx = s_looks[look].pcx;
 	if (m.pcx == pcx) { return true; }
+	if (!m.back) { m.back = (uint16_t*)malloc(W * H * 2); }
+	if (!m.back) { return false; }
 	OlPcx p;
 	if (!ol_pcx_load(pcx, p) || p.w != W || p.h != H) { return false; }
 	uint16_t lut[256];
@@ -138,7 +178,36 @@ Box place(const OlPage& p, int i)
 		if (button) { return { 440, 428, 137, 27 }; }
 		return i < p.split ? Box { 48, 222 + 14 * i, 235, 14 } : Box { 367, 222 + 14 * (i - p.split), 235, 14 };
 	case OL_LOOK_KEYS: return button ? Box { 250, 448, 140, 24 } : Box {};
-	default: return {};
+	case OL_LOOK_PAPER: return { 200, 330 + 50 * i, 240, 48 };
+	}
+	return {};
+}
+
+// The pictures have boxes for things that this port does not have. They go
+// under the paper beside them, with a ragged edge.
+void hide(int x, int y, int w, int h, int from_x, int from_y)
+{
+	for (int j = 0; j < h; j++)
+	{
+		for (int i = 0; i < w; i++)
+		{
+			const int end = std::min(std::min(i, w - 1 - i), std::min(j, h - 1 - j));
+			if (end < 3 && ((x + i) * 7 + (y + j) * 3) % 4 > end) { continue; }
+			s_out[(y + j) * OL_PAGE_W + LEFT + x + i] = s_menu->back[(from_y + j) * W + from_x + i];
+		}
+	}
+}
+void hide_boxes(const OlPage& p)
+{
+	const int n = int(p.rows.size()) - 1;  // without the button
+	if (p.look == OL_LOOK_VOLUMES) { hide(307, 416, 155, 38, 307, 344); }
+	if (p.look == OL_LOOK_LEVELS) { hide(46, 421, 152, 42, 36, 371); }
+	if (p.look != OL_LOOK_OPTIONS) { return; }
+	hide(308, 423, 154, 42, 404, 381);
+	for (int i = n; i < 14; i++)
+	{
+		const int x = i < 7 ? 55 : 338, y = 169 + 33 * (i % 7);
+		hide(x, y, 64, 36, x + 70, y);
 	}
 }
 
@@ -181,10 +250,9 @@ bool ol_menu_open(void)
 	for (const Look& l : s_looks) { if (!ol_file_exists(l.pcx)) { return false; } }
 	s_menu = new Menu;
 	Menu& m = *s_menu;
-	m.back = (uint16_t*)malloc(W * H * 2);
 	m.pointer = ol_sprite_load("CURSOR.NWX");
 	if (m.pointer) { m.pointer->kept = true; }
-	if (m.back && m.title.load("FL3X.LAF") && m.title_small.load("MF3X.LAF") && m.row.load("SF3.LAF") && m.small.load("SUBTITLE.LAF") && m.box.load("F24.LAF") && m.tiny.load("INFO.LAF")) { return true; }
+	if (m.title.load("FL3X.LAF") && m.title_small.load("MF3X.LAF") && m.row.load("SF3.LAF") && m.small.load("SUBTITLE.LAF") && m.box.load("F24.LAF") && m.tiny.load("INFO.LAF")) { return true; }
 	ol_menu_close();
 	return false;
 }
@@ -232,6 +300,32 @@ int ol_menu_at(const OlPage& p, int x, int y)
 	return -1;
 }
 
+void ol_menu_words(uint16_t* page, const char* text, int bottom, bool small)
+{
+	if (!s_menu) { return; }
+	s_out = page;
+	const OlFont& f = small ? s_menu->tiny : s_menu->small;
+	// Long ones in lines of about the same length.
+	std::string all;
+	for (const char* from = text; *from;)
+	{
+		const size_t n = strcspn(from, "\n");
+		std::string line(from, n);
+		const int wide = f.width(line.c_str()), parts = (wide + 599) / 600;
+		size_t at = 0;
+		for (int i = 1; i < parts; i++)
+		{
+			const size_t gap = line.find(' ', std::max(at + 1, line.size() * size_t(i) / size_t(parts) - 4));
+			if (gap == std::string::npos) { break; }
+			line[gap] = '\n';
+			at = gap;
+		}
+		all += (all.empty() ? "" : "\n") + line;
+		from += n + (from[n] != 0);
+	}
+	lines(f, W / 2, bottom - (1 + int(std::count(all.begin(), all.end(), '\n'))) * (f.height + 2), all);
+}
+
 const int SLIDE_X = 246, SLIDE_W = 346;
 int ol_menu_percent_at(const OlPage&, int, int x) { return std::clamp((x - LEFT - SLIDE_X) * 100 / SLIDE_W, 0, 100); }
 
@@ -247,6 +341,7 @@ void ol_menu_draw(uint16_t* page, const OlPage& p)
 		memcpy(line + LEFT, m.back + y * W, W * 2);
 		memset(line + LEFT + W, 0, LEFT * 2);
 	}
+	hide_boxes(p);
 	const int middle = s_looks[p.look].middle;
 	const bool wide = p.look == OL_LOOK_KEYS, paper = p.look == OL_LOOK_PAPER;
 	const OlFont& head = m.title.width(p.title.c_str()) <= 360 && !wide ? m.title : m.title_small;
@@ -258,12 +353,17 @@ void ol_menu_draw(uint16_t* page, const OlPage& p)
 		const OlRow& r = p.rows[i];
 		const Box b = place(p, i);
 		if (!b.w) { continue; }
-		const bool list = p.look == OL_LOOK_TRAIN || p.look == OL_LOOK_FIRE || p.look == OL_LOOK_DESERT;
-		const Ink& c = i == p.row ? s_chosen : r.dim ? (list ? s_dim : s_small_dim) : list ? s_plain : s_small;
+		const bool list = p.look == OL_LOOK_PAPER || p.look == OL_LOOK_TRAIN || p.look == OL_LOOK_FIRE || p.look == OL_LOOK_DESERT;
+		const Ink& c = i == p.row ? s_chosen : r.dim ? s_dim : s_plain;
+		if (i == p.row)
+		{
+			const int m2 = list ? 60 : 0;
+			shadow({ b.x + m2, b.y + (list ? 4 : 0), b.w - 2 * m2, b.h - (list ? 6 : 0) });
+		}
 		const bool button = i == n - 1;
 		switch (p.look)
 		{
-		case OL_LOOK_TRAIN: case OL_LOOK_FIRE: case OL_LOOK_DESERT: in_box(m.row, b, r.text, c, 0, false); break;
+		case OL_LOOK_TRAIN: case OL_LOOK_FIRE: case OL_LOOK_DESERT: case OL_LOOK_PAPER: in_box(m.row, b, r.text, c, 0, false); break;
 		case OL_LOOK_LOAD: case OL_LOOK_SAVE: in_box(m.box, b, fit(m.box, r.text, b.w - 12), c, 0, true); break;
 		case OL_LOOK_VOLUMES:
 			if (button) { in_box(m.box, b, r.text, c, 0, true); break; }
@@ -289,8 +389,8 @@ void ol_menu_draw(uint16_t* page, const OlPage& p)
 	if (p.look == OL_LOOK_KEYS)
 	{
 		static const int x[] = { 40, 222, 418 };
-		for (size_t i = 0; i < p.table.size(); i++) { text(m.small, x[i % 3], 66 + int(i / 3) * 22, p.table[i], i % 3 ? s_small : s_plain, true); }
+		for (size_t i = 0; i < p.table.size(); i++) { text(m.small, x[i % 3], 66 + int(i / 3) * 22, p.table[i], i % 3 ? s_plain : s_chosen, true); }
 	}
-	if (!p.note.empty()) { in_box(m.small, { middle - 320, paper ? 270 : 456, 640, 20 }, p.note, s_small, 0, true); }
+	if (!p.note.empty()) { lines(m.small, middle, paper ? 256 : p.look == OL_LOOK_DESERT ? 430 : 452, p.note); }
 	pointer(p.pointer_x, p.pointer_y);
 }
