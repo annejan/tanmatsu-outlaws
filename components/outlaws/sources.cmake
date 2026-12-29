@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: CC0-1.0
+#
+# The files of The Force Engine that are built, from the unchanged submodule.
+set(TFE_SOURCES
+    TFE_Jedi/Math/core_math.cpp
+    TFE_Jedi/Math/cosTable.cpp
+    TFE_Jedi/Renderer/rcommon.cpp
+    TFE_Jedi/Renderer/RClassic_Float/rclassicFloat.cpp
+    TFE_Jedi/Renderer/RClassic_Float/rclassicFloatSharedState.cpp
+    TFE_Jedi/Renderer/RClassic_Float/redgePairFloat.cpp
+    TFE_Jedi/Renderer/RClassic_Float/rlightingFloat.cpp
+    TFE_Jedi/Renderer/RClassic_Float/rwallFloat.cpp
+)
+set(OL_SOURCES ol_files.cpp ol_image.cpp ol_level.cpp ol_render.cpp ol_tfe.cpp)

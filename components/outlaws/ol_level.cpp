@@ -1,0 +1,300 @@
+// SPDX-FileCopyrightText: 2026 Outlaws VR contributors
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: MIT
+//
+// The fields of the files and the rules for slopes and for how a texture lies
+// on a floor are from OutlawsVR (OutlawsLevel.cpp).
+#include "ol_level.h"
+#include "ol_files.h"
+
+#include <algorithm>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+OlLevel ol_level;
+static std::vector<OlItem*> s_items;
+static const float RAD = 3.14159265f / 180;
+
+bool OlSector::has(float x, float z) const
+{
+	if (x < min_x || x > max_x || z < min_z || z > max_z) { return false; }
+	bool in = false;
+	for (const OlWall& l : w)
+	{
+		const OlVertex &a = v[l.v1], &b = v[l.v2];
+		if ((a.z > z) != (b.z > z) && x < (b.x - a.x) * (z - a.z) / (b.z - a.z) + a.x) { in = !in; }
+	}
+	return in;
+}
+int OlSector::below(void) const
+{
+	return vadjoin >= 0 && fabsf(floor.y - ol_level.s[vadjoin].ceil.y) < 0.01f ? vadjoin : -1;
+}
+int OlSector::above(void) const
+{
+	return vadjoin >= 0 && fabsf(ceil.y - ol_level.s[vadjoin].floor.y) < 0.01f ? vadjoin : -1;
+}
+
+void ol_bounds_update(int sector)
+{
+	OlSector& s = ol_level.s[sector];
+	s.min_x = s.min_z = 1e9f;
+	s.max_x = s.max_z = -1e9f;
+	for (const OlVertex& p : s.v)
+	{
+		s.min_x = std::min(s.min_x, p.x); s.max_x = std::max(s.max_x, p.x);
+		s.min_z = std::min(s.min_z, p.z); s.max_z = std::max(s.max_z, p.z);
+	}
+	double sum = 0;
+	for (const OlWall& l : s.w) { sum += double(s.v[l.v2].x - s.v[l.v1].x) * (s.v[l.v2].z + s.v[l.v1].z); }
+	s.clockwise = sum > 0;
+}
+
+static void plane_update(const OlSector& s, OlPlane& p, bool floor)
+{
+	p.a = p.b = 0;
+	p.c = p.y;
+	const bool on = s.flags & (floor ? SF_SLOPED_FLOOR : SF_SLOPED_CEILING);
+	const OlSector* ref = p.ref_sector >= 0 && p.ref_sector < int(ol_level.s.size()) ? &ol_level.s[p.ref_sector] : &s;
+	float cs, sn, ox, oz, across = 1;
+	p.sloped = false;
+	if (on && p.ref_wall >= 0 && p.ref_wall < int(ref->w.size()))
+	{
+		const OlVertex a = ref->v[ref->w[p.ref_wall].v1], b = ref->v[ref->w[p.ref_wall].v2];
+		const float len = hypotf(b.x - a.x, b.z - a.z);
+		if (len > 1e-4f)
+		{
+			// The height falls with the distance from the hinge wall, into its sector.
+			const float ex = (b.x - a.x) / len, ez = (b.z - a.z) / len, side = ref->clockwise ? 1 : -1;
+			const float nx = -ez * side, nz = ex * side;
+			const float angle = p.slope * (90.f / 4096) * RAD, t = tanf(angle);
+			p.a = -t * nx;
+			p.b = -t * nz;
+			p.c = p.y + t * (nx * a.x + nz * a.z);
+			p.sloped = true;
+			// The texture is turned with the hinge and keeps its size up the slope.
+			const int wall_angle = int(atan2f(b.x - a.x, b.z - a.z) / (360 * RAD) * 16384) & 0x3fff;
+			const float turn = ((0x6000 - wall_angle) & 0x3fff) * (360 * RAD / 16384);
+			cs = cosf(turn);
+			sn = sinf(turn);
+			ox = b.x - p.ox * sn + p.oy * cs;
+			oz = b.z - p.ox * cs - p.oy * sn;
+			across = std::max(0.05f, cosf(angle));
+		}
+	}
+	if (!p.sloped)
+	{
+		cs = cosf(p.angle * RAD);
+		sn = sinf(p.angle * RAD);
+		ox = p.ox;
+		oz = p.oy;
+	}
+	const float v = floor ? 8 : -8;
+	p.ux = -8 * cs / across;
+	p.uz = -8 * sn / across;
+	p.vx = -v * sn;
+	p.vz = v * cs;
+	p.u0 = -(p.ux * ox + p.uz * oz);
+	p.v0 = -(p.vx * ox + p.vz * oz);
+}
+
+void ol_planes_update(int sector)
+{
+	OlSector& s = ol_level.s[sector];
+	plane_update(s, s.floor, true);
+	plane_update(s, s.ceil, false);
+}
+
+int ol_sector_at(float x, float y, float z)
+{
+	int best = -1, lowest = -1;
+	float best_y = -1e9f, low_y = 1e9f;
+	for (size_t i = 0; i < ol_level.s.size(); i++)
+	{
+		const OlSector& s = ol_level.s[i];
+		if (!s.has(x, z)) { continue; }
+		const float f = s.floor.at(x, z);
+		if (f <= y + 0.01f && f > best_y) { best = int(i); best_y = f; }
+		if (f < low_y) { lowest = int(i); low_y = f; }
+	}
+	return best >= 0 ? best : lowest;
+}
+
+float OlItem::real(const char* key, float otherwise) const
+{
+	for (const auto& d : data) { if (d.first == key) { return strtof(d.second.c_str(), nullptr); } }
+	return otherwise;
+}
+
+OlItem* ol_item(const char* name)
+{
+	const std::string key = ol_upper(name);
+	for (OlItem* i : s_items) { if (i->name == key) { return i; } }
+	OlItem* item = new OlItem;
+	item->name = key;
+	s_items.push_back(item);
+	OlText text((key + ".ITM").c_str());
+	while (text.line())
+	{
+		if (text.is(0, "FUNC")) { item->func = ol_upper(text.str(1)); }
+		else if (text.is(0, "ANIM") && item->anim.empty()) { item->anim = ol_upper(text.str(1)); }
+		else if (text.count >= 3 && (text.is(0, "FLOAT") || text.is(0, "INT") || text.is(0, "STR")))
+		{
+			item->data.push_back({ ol_upper(text.str(1)), text.str(2) });
+		}
+	}
+	if (item->anim.size() > 4 && !item->anim.compare(item->anim.size() - 4, 4, ".NWX")) { item->sprite = ol_sprite_load(item->anim.c_str()); }
+	return item;
+}
+
+void ol_object_move(OlObject* o, int sector)
+{
+	if (o->sector == sector) { return; }
+	if (o->sector >= 0)
+	{
+		auto& list = ol_level.s[o->sector].objects;
+		list.erase(std::remove(list.begin(), list.end(), o), list.end());
+	}
+	o->sector = sector;
+	if (sector >= 0) { ol_level.s[sector].objects.push_back(o); }
+}
+
+static uint32_t hex(const char* text) { return uint32_t(strtoull(text, nullptr, 16)); }
+
+static bool load_sectors(const std::string& name)
+{
+	OlText t((name + ".LVT").c_str());
+	if (!t.ok()) { return false; }
+	OlSector* s = nullptr;
+	while (t.line())
+	{
+		if (t.is(0, "SECTOR"))
+		{
+			ol_level.s.emplace_back();
+			s = &ol_level.s.back();
+			s->id = hex(t.str(1));
+		}
+		else if (!s)
+		{
+			if (t.is(0, "PALETTE:")) { ol_level.palettes.push_back(t.str(1)); }
+			else if (t.is(0, "CMAP:")) { ol_level.cmaps.push_back(t.str(1)); }
+			else if (t.is(0, "MUSIC")) { ol_level.music = t.str(1); }
+			else if (t.is(0, "PARALLAX")) { ol_level.parallax_x = t.real(1, 1024); ol_level.parallax_y = t.real(2, 1024); }
+			else if (t.is(0, "TEXTURE:")) { ol_texture_load(t.str(1)); }
+			else if (t.is(0, "SHADE:") && t.num(1) > 0 && t.num(1) < 16)
+			{
+				ol_level.shades[t.num(1)] = { uint8_t(t.num(2)), uint8_t(t.num(3)), uint8_t(t.num(4)), uint8_t(t.num(5)), *t.str(6) };
+			}
+		}
+		else if (t.is(0, "NAME")) { s->name = ol_upper(t.str(1)); }
+		else if (t.is(0, "AMBIENT")) { s->ambient = t.num(1, 31); }
+		else if (t.is(0, "PALETTE")) { s->palette = t.num(1); }
+		else if (t.is(0, "CMAP")) { s->cmap = t.num(1); }
+		else if (t.is(0, "FRICTION")) { s->friction = t.real(1, 1); }
+		else if (t.is(0, "GRAVITY")) { s->gravity = t.real(1, -60); }
+		else if (t.is(0, "VELOCITY")) { s->vel_x = t.real(1); s->vel_y = t.real(2); s->vel_z = t.real(3); }
+		else if (t.is(0, "VADJOIN")) { s->vadjoin = t.num(1, -1); }
+		else if (t.is(0, "LAYER")) { s->layer = t.num(1); }
+		else if (t.is(0, "FLAGS")) { s->flags = t.num(1); s->flags2 = t.num(2); }
+		else if ((t.is(0, "FLOOR") || t.is(0, "CEILING")) && t.is(1, "Y"))
+		{
+			OlPlane& p = t.is(0, "FLOOR") ? s->floor : s->ceil;
+			p.y = t.real(2); p.tex = t.num(3, -1); p.ox = t.real(4); p.oy = t.real(5); p.angle = t.real(6);
+		}
+		else if (t.is(0, "SLOPEDFLOOR") || t.is(0, "SLOPEDCEILING"))
+		{
+			OlPlane& p = t.is(0, "SLOPEDFLOOR") ? s->floor : s->ceil;
+			p.ref_sector = t.num(1, -1); p.ref_wall = t.num(2, -1); p.slope = t.real(3);
+		}
+		else if (t.is(0, "X:")) { s->v.push_back({ t.real(1), t.real(3) }); }
+		else if (t.is(0, "WALL:"))
+		{
+			OlWall w;
+			int i;
+			auto part = [&](const char* key, OlPart& p) {
+				if ((i = t.find(key)) >= 0) { p = { t.num(i + 1, -1), t.real(i + 2), t.real(i + 3) }; }
+			};
+			auto field = [&](const char* key, int& out) { if ((i = t.find(key)) >= 0) { out = t.num(i + 1, -1); } };
+			w.id = hex(t.str(1));
+			field("V1:", w.v1);
+			field("V2:", w.v2);
+			part("MID:", w.mid);
+			part("TOP:", w.top);
+			part("BOT:", w.bot);
+			part("OVERLAY:", w.sign);
+			field("ADJOIN:", w.adjoin);
+			field("MIRROR:", w.mirror);
+			field("DADJOIN:", w.dadjoin);
+			field("DMIRROR:", w.dmirror);
+			field("LIGHT:", w.light);
+			if ((i = t.find("FLAGS:")) >= 0) { w.flags = t.num(i + 1); w.flags2 = t.num(i + 2); }
+			s->w.push_back(w);
+		}
+	}
+	// Numbers out of range would be read outside their lists for ever after.
+	const int sectors = int(ol_level.s.size()), textures = int(ol_textures.size());
+	for (OlSector& c : ol_level.s)
+	{
+		const int nv = int(c.v.size());
+		c.w.erase(std::remove_if(c.w.begin(), c.w.end(), [&](const OlWall& w) {
+			return w.v1 < 0 || w.v2 < 0 || w.v1 >= nv || w.v2 >= nv; }), c.w.end());
+		for (OlWall& w : c.w)
+		{
+			for (int* a : { &w.adjoin, &w.dadjoin }) { if (*a >= sectors) { *a = -1; } }
+			for (OlPart* p : { &w.mid, &w.top, &w.bot, &w.sign }) { if (p->tex >= textures) { p->tex = -1; } }
+		}
+		if (c.vadjoin >= sectors) { c.vadjoin = -1; }
+		for (OlPlane* p : { &c.floor, &c.ceil }) { if (p->tex >= textures) { p->tex = -1; } }
+	}
+	for (int i = 0; i < sectors; i++) { ol_bounds_update(i); }
+	for (int i = 0; i < sectors; i++) { ol_planes_update(i); }
+	return sectors > 0;
+}
+
+static void load_objects(const std::string& name, uint32_t difficulty)
+{
+	OlText t((name + ".OBT").c_str());
+	while (t.line())
+	{
+		if (!t.is(0, "NAME:")) { continue; }
+		OlObject* o = new OlObject;
+		int i;
+		auto real = [&](const char* key, float& out) { if ((i = t.find(key)) >= 0) { out = t.real(i + 1); } };
+		o->item = ol_item(t.str(1));
+		uint32_t sector = 0;
+		if ((i = t.find("ID:")) >= 0) { o->id = hex(t.str(i + 1)); }
+		if ((i = t.find("SECTOR:")) >= 0) { sector = hex(t.str(i + 1)); }
+		real("X:", o->x); real("Y:", o->y); real("Z:", o->z);
+		real("PCH:", o->pitch); real("YAW:", o->yaw);
+		if ((i = t.find("FLAGS:")) >= 0) { o->flags = t.num(i + 1); o->flags2 = t.num(i + 2); }
+		if (!o->on_difficulty(difficulty)) { delete o; continue; }
+		int at = -1;
+		for (size_t k = 0; k < ol_level.s.size(); k++) { if (ol_level.s[k].id == sector) { at = int(k); break; } }
+		if (at < 0) { at = ol_sector_at(o->x, o->y, o->z); }
+		ol_object_move(o, at);
+		ol_level.objects.push_back(o);
+		if (o->item->name == "PLAYER" && !ol_level.player) { ol_level.player = o; }
+	}
+}
+
+bool ol_level_load(const char* name, uint32_t difficulty)
+{
+	ol_level_free();
+	const std::string key = ol_upper(name);
+	ol_level.name = key;
+	if (!load_sectors(key)) { return false; }
+	load_objects(key, difficulty);
+	return true;
+}
+
+void ol_level_free(void)
+{
+	for (OlObject* o : ol_level.objects) { delete o; }
+	for (OlItem* i : s_items) { delete i; }
+	s_items.clear();
+	ol_sprites_free();
+	ol_textures_free();
+	ol_level = OlLevel();
+}

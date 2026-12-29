@@ -1,0 +1,3 @@
+[submodule "components/tfe/TheForceEngine"]
+	path = components/tfe/TheForceEngine
+	url = https://github.com/luciusDXL/TheForceEngine.git
