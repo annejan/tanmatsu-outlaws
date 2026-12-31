@@ -255,6 +255,7 @@ Did choose_save(bool to_save)
 		saved_picture(p);
 		show(p);
 		for (const uint32_t from = tpk_menu_port_ms(); tpk_menu_port_ms() - from < 900 && !ol_leaving();) { ol_progress(); tpk_menu_port_wait(); }
+		ol_input_forget();  // a second click is not for the menu behind this page
 		return CHOOSE;
 	}
 }

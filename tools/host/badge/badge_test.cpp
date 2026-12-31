@@ -157,13 +157,15 @@ esp_err_t bsp_input_get_queue(QueueHandle_t* out) { *out = &s_bsp; return ESP_OK
 esp_err_t bsp_power_set_usb_host_boost_enabled(bool) { return ESP_OK; }
 esp_err_t badge_hid_init(QueueHandle_t) { return ESP_OK; }
 esp_err_t badge_hid_deinit(void) { return ESP_OK; }
-static badge_hid_state_t s_usb;
-void badge_hid_take_state(badge_hid_state_t* out, bool, bool)
-{
-	*out = s_usb;
-	s_usb.mouse_pressed = s_usb.mouse_released = 0;
-}
-esp_err_t tpk_audio_start(tpk_audio_fill_cb_t fill) { s_fill = fill; s_audio_starts++; return ESP_OK; }
+// usb.c
+void usb_reset(void);
+void usb_pad(const gamepad_report_t* report);
+void usb_pad_gone(void);
+void usb_mouse(int dx, int dy, int buttons);
+static int s_launcher = 45, s_volume_at_start = -1;
+int tpk_audio_launcher_volume(void) { return s_launcher; }
+void ol_volume_forget(void);  // sound.c
+esp_err_t tpk_audio_start(tpk_audio_fill_cb_t fill) { s_fill = fill; s_audio_starts++; s_volume_at_start = s_speaker; return ESP_OK; }
 void tpk_audio_stop(void) { s_fill = nullptr; }
 void tpk_audio_set_volume(int percent) { s_speaker = percent; }
 
@@ -177,6 +179,7 @@ static size_t s_picture_w, s_picture_h, s_last_w, s_last_h;
 static const uint16_t* s_panel;
 static std::vector<uint16_t> s_last;  // a copy: the picture may be freed
 static int s_shown;
+static uint64_t s_page_us = 3000;  // for a page of a menu
 esp_err_t tpk_display_init(size_t w, size_t h) { return tpk_display_set_picture_size(w, h); }
 void tpk_display_set_pixel_aspect(float) {}
 esp_err_t tpk_display_set_picture_size(size_t w, size_t h) { s_picture_w = w; s_picture_h = h; return ESP_OK; }
@@ -204,7 +207,8 @@ void tpk_display_present_async(const uint16_t* picture)
 	s_last_w = s_picture_w;
 	s_last_h = s_picture_h;
 	s_shown++;
-	time_goes(3000);
+	// In small steps, so that the player does things while a page is drawn.
+	for (uint64_t us = s_picture_w == 800 ? s_page_us : 3000; us; us -= std::min<uint64_t>(us, 5000)) { time_goes(std::min<uint64_t>(us, 5000)); }
 }
 bool tpk_display_picture_busy(const uint16_t* picture) { return picture == s_panel && s_picture_w == 800 && s_last_w == 800; }
 bool tpk_display_present_wait_ms(uint32_t) { return true; }
@@ -341,11 +345,9 @@ static void key(const char* name, bool down)
 // up down left right", and sticks "lx=1 ly=-1 rx=... ry=...". Up is above 0.
 static void pad(const char* buttons)
 {
-	gamepad_report_t& g = s_usb.gamepad;
-	g = {};
+	gamepad_report_t g = {};
 	g.valid = true;
 	g.lx = g.ly = g.rx = g.ry = 128;
-	s_usb.gamepad_seen = s_usb.device_connected = true;
 	char text[200], *next = nullptr;
 	snprintf(text, sizeof text, "%s", buttons);
 	auto stick = [](float v) { return uint8_t(lroundf(127.5f + 127.5f * v)); };
@@ -367,6 +369,7 @@ static void pad(const char* buttons)
 		else if (n == "rx") { g.rx = stick(v); } else if (n == "ry") { g.ry = stick(-v); }
 		else { printf("no button %s\n", t); exit(1); }
 	}
+	usb_pad(&g);
 }
 
 static void hold(const char* key_name, const char* button, bool down)
@@ -419,7 +422,7 @@ static void start(const char* test, bool card = true)
 {
 	s_test = std::string(test) + (s_art ? ", new card" : "") + (s_by_pad ? ", by pad" : ", by keys");
 	s_log.clear();
-	s_usb = {};
+	usb_reset();
 	if (s_by_pad) { pad(""); }
 	s_left = s_app_done = false;
 	s_loudest = s_audio_starts = 0;
@@ -766,8 +769,7 @@ static void every_key(void)
 		// The pad is taken out: nothing stays down
 		pad("ly=1");
 		step(100);
-		s_usb.gamepad = {};
-		s_usb.device_connected = false;
+		usb_pad_gone();
 		step(100);
 		CHECK(s_in.move.forward == 0);
 		pad("");
@@ -1420,11 +1422,10 @@ static void films(void)
 	clean();
 }
 
+static int s_mouse_down;
 static void mouse(int x, int y)  // moves by so much
 {
-	s_usb.mouse_seen = true;
-	s_usb.mouse_x += x;
-	s_usb.mouse_y += y;
+	usb_mouse(x, y, s_mouse_down);
 	step(60);
 }
 static void mouse_to(int x, int y)
@@ -1432,20 +1433,19 @@ static void mouse_to(int x, int y)
 	mouse(-2000, -2000);
 	mouse(x, y);
 }
-static void button(int bits)
+static void button(int bits, int ms = 60)
 {
-	s_usb.mouse.buttons.val = uint8_t(bits);
-	s_usb.mouse_pressed = uint8_t(bits);
-	step(60);
-	s_usb.mouse.buttons.val = 0;
-	step(60);
+	usb_mouse(0, 0, bits);
+	step(ms);
+	usb_mouse(0, 0, 0);
+	step(ms);
 }
 static void by_mouse(void)
 {
 	s_by_pad = false;
 	clean();
 	start("by the mouse alone");
-	s_usb.mouse_seen = true;
+	usb_mouse(0, 0, 0);
 	step(100);
 	mouse_to(276, 390);  // OPTIONS
 	shot("mouse-start");
@@ -1456,9 +1456,9 @@ static void by_mouse(void)
 	button(1);
 	CHECK(ol_volume() == 60 && setting("effects") == "100");
 	shot("mouse-volumes");
-	s_usb.mouse.buttons.val = 1;  // drag
+	usb_mouse(0, 0, s_mouse_down = 1);  // drag
 	mouse(173, 0);
-	s_usb.mouse.buttons.val = 0;
+	usb_mouse(0, 0, s_mouse_down = 0);
 	step(50);
 	mouse_to(620, 436);
 	button(1);
@@ -1499,6 +1499,140 @@ static void by_mouse(void)
 	clean();
 }
 
+// A menu that needs long for each page, on a slow card for example: every
+// short press counts, by a pad and by a mouse.
+static void short_presses(void)
+{
+	const bool pad_was = s_by_pad;
+	s_by_pad = true;
+	begin_level("short presses while a page is drawn", 0);
+	open_menu();
+	step(500);
+	s_page_us = 230000;
+	auto tap = [](const char* b) { pad(b); step(35); pad(""); step(45); };
+	const int rows = s_art ? int(PAUSE_OPTIONS) : int(MENU_SOUND);
+	for (int i = 0; i < rows; i++) { tap("down"); }
+	step(3000);
+	if (s_art) { tap("a"); step(1500); tap("a"); step(1500); }  // OPTIONS, VOLUME
+	for (int i = 0; i < 3; i++) { tap("right"); }
+	step(3000);
+	CHECK(ol_volume() == 75);
+	s_page_us = 3000;
+	for (int i = 0; i < 4 && in_menu(); i++) { pad("b"); step(80); pad(""); step(300); }
+	CHECK(!in_menu());
+	leave_from_game();
+	s_by_pad = false;
+	if (s_art)
+	{
+		clean();
+		start("clicks while a page is drawn");
+		usb_mouse(0, 0, 0);
+		step(300);
+		mouse_to(276, 390);  // OPTIONS
+		s_page_us = 300000;  // the menus take what is down after 250 ms for old
+		button(1, 40);
+		step(1500);
+		CHECK(setting("effects") == "100");
+		usb_mouse(513 - 276, 212 - 390, 0);  // while nothing is drawn: VOLUME
+		step(20);
+		usb_mouse(0, 0, 1); step(30); usb_mouse(0, 0, 0);  // while its page is drawn
+		step(1500);
+		shot("clicks");
+		usb_mouse(499 - 513, 294 - 212, 0); step(20); usb_mouse(0, 0, 1); step(30); usb_mouse(0, 0, 0);
+		step(1500);
+		s_page_us = 3000;
+		mouse_to(620, 436);  // ACCEPT
+		button(1);
+		CHECK(setting("effects") != "100");
+		down(-1);
+		power();
+		ended();
+	}
+	// A second press while the level loads does not skip its film.
+	for (int mouse = 0; s_art && mouse < 2; mouse++)
+	{
+		clean();
+		mkdir(OL_GAME_DIR "/films", 0777);
+		copy("outlaws/some.avi", OL_GAME_DIR "/films/op_cr.avi", -1);
+		s_by_pad = !mouse;
+		s_page_us = 3000;
+		s_decoded = 0;
+		start(mouse ? "a second click before a film" : "a second press before a film");
+		if (mouse) { usb_mouse(0, 0, 0); step(300); mouse_to(276, 230); button(1); mouse_to(506, 213); step(300); }  // MAIN GAME, GOOD
+		else { press("", "a"); step(300); }
+		CHECK(in_menu() && s_decoded == 0);
+		s_page_us = 230000;
+		for (int i = 0; i < 2; i++)
+		{
+			if (mouse) { usb_mouse(0, 0, 1); step(40); usb_mouse(0, 0, 0); step(60); }
+			else { pad("a"); step(40); pad(""); step(60); }
+		}
+		step(300);
+		s_page_us = 3000;
+		step(3000);
+		CHECK(in_menu() && s_decoded > 20);
+		power();
+		ended();
+		remove(OL_GAME_DIR "/films/op_cr.avi");
+		rmdir(OL_GAME_DIR "/films");
+	}
+	s_page_us = 3000;
+	s_by_pad = pad_was;
+}
+
+// The volume is the launcher's until the player sets one in the game.
+static void first_volume(void)
+{
+	auto run = [](const char* test, int launcher) { ol_volume_forget(); s_launcher = launcher; s_speaker = -1; ol_volume_launcher(); start(test); };
+	auto jack = [] { bsp_input_event_t e = {}; e.type = INPUT_EVENT_TYPE_ACTION; e.args_action.type = BSP_INPUT_ACTION_TYPE_AUDIO_JACK; e.args_action.state = true; event(e); };
+	auto end = [] { step(100); power(); ended(); };
+	s_by_pad = false;
+	clean();
+	remove(OL_GAME_DIR "/outlaws.cfg");
+	run("the launcher's volume", 45);
+	CHECK(ol_volume() == 45 && s_speaker == 45 && s_volume_at_start == 45);
+	to_levels(); choose(); if (s_art) { choose(); }  // writes the settings
+	step(1500);
+	CHECK(level_is("HIDEOUT") && setting("level") == "0" && setting("volume") == "(none)" && setting("volume_chosen") == "(none)");
+	s_launcher = 20;
+	jack();
+	CHECK(ol_volume() == 20 && s_speaker == 20);
+	end();
+	CHECK(setting("volume") == "(none)");
+	run("the launcher's volume, changed", 70);
+	CHECK(ol_volume() == 70 && s_speaker == 70);
+	press("louder", "");
+	CHECK(ol_volume() == 75);
+	jack();  // the player's own wins
+	CHECK(ol_volume() == 75 && s_speaker == 75);
+	end();
+	CHECK(setting("volume") == "75" && setting("volume_chosen") == "1");
+	run("a volume of the player's own", 10);
+	CHECK(ol_volume() == 75 && s_speaker == 75 && s_volume_at_start == 75);
+	press("louder", "");  // 80, chosen in this version: it stays
+	end();
+	CHECK(setting("volume") == "80");
+	run("the old fixed volume, chosen now", 10);
+	CHECK(ol_volume() == 80);
+	end();
+	for (const char* old : { "volume 80\npicture 0\ndifficulty 1\nlevel 0\n", "volume 30\npicture 0\ndifficulty 1\nlevel 0\n", "volume 0\npicture 0\n" })
+	{
+		write_file("outlaws.cfg", old);
+		run("the settings of 0.2.0", 60);
+		const int is = atoi(old + 7);
+		CHECK(ol_volume() == (is == 80 ? 60 : is) && s_volume_at_start == ol_volume());
+		end();
+	}
+	run("a launcher at 0", 0);
+	remove(OL_GAME_DIR "/outlaws.cfg");
+	end();
+	run("a launcher at 0, no settings", 0);
+	CHECK(ol_volume() == 0 && s_volume_at_start == 0);
+	end();
+	s_launcher = 45;
+	clean();
+}
+
 int main(int argc, char** argv)
 {
 	setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -1521,6 +1655,8 @@ int main(int argc, char** argv)
 		measuring();
 	}
 	if (s_art) { by_mouse(); }
+	short_presses();
+	first_volume();
 	printf("%d checks, %d failed\n", s_checks, s_failed);
 	fflush(stdout);
 	_exit(s_failed != 0);

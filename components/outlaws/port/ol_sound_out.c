@@ -18,8 +18,9 @@
 #include "tpk_audio.h"
 
 static volatile bool     running;
-static int               volume = 80;
-static char              volume_text[8] = "80";
+static int               volume;       // 0 to 100: the player's, or the launcher's while the player set none here
+static char              volume_text[8] = "0";
+static volatile bool     chosen;       // the player set it in this game
 static volatile bool     changed;
 static volatile uint32_t total_us, longest_us;
 
@@ -47,8 +48,8 @@ static void music_task(void* arg) {
 
 int ol_sound_out_start(void) {
     if (!running) {
+        tpk_audio_set_volume(volume);  // before the start: at 0 the amplifier stays off
         running = tpk_audio_start(fill) == ESP_OK;
-        tpk_audio_set_volume(volume);
         if (running) {
             xTaskCreatePinnedToCore(music_task, "ol-music", 8192, NULL, 2, NULL, 1);
         }
@@ -63,13 +64,24 @@ void ol_sound_out_stop(void) {
     }
 }
 
-void ol_volume_set(int percent) {
+static void use(int percent) {
     volume = percent < 0 ? 0 : percent > 100 ? 100 : percent;
     snprintf(volume_text, sizeof(volume_text), "%d", volume);
     if (running) {
         tpk_audio_set_volume(volume);
     }
 }
+
+void ol_volume_launcher(void) {
+    if (!chosen) {
+        use(tpk_audio_launcher_volume());
+    }
+}
+void ol_volume_set(int percent) {
+    chosen = true;
+    use(percent);
+}
+bool ol_volume_chosen(void) { return chosen; }
 void ol_volume_step(int step) {
     ol_volume_set(volume + step * 5);
     changed = true;

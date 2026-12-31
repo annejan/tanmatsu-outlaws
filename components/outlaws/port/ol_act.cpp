@@ -77,8 +77,10 @@ int limit(int v, int most) { return v < 0 ? 0 : v > most ? most : v; }
 
 Act act_next(void)
 {
+	ol_progress();
 	// The first look for a while: what is down now is not a press, and how far
-	// the mouse went meanwhile is not a move.
+	// the mouse went meanwhile is not a move. What was pressed while a page was
+	// drawn comes with the next look (badge_hid_look()).
 	const uint32_t now = tpk_menu_port_ms();
 	const bool fresh = !s_looked || now - s_looked_ms > 250;
 	s_looked = true;
@@ -146,7 +148,6 @@ Act act_next(void)
 	const uint32_t held = s_held | (s_pad & DIRS);
 	if (!held || held != s_repeat) { s_repeat = held; s_repeat_at = now + DELAY_MS; }
 	else if (int32_t(now - s_repeat_at) >= 0) { s_repeat_at = now + STEP_MS; return direction(held); }
-	ol_progress();
 	tpk_menu_port_wait();
 	return ACT_NONE;
 }

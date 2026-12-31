@@ -39,9 +39,16 @@ if(EXISTS ${MANAGED}/badgeteam__badge-bsp)
     find_package(Threads REQUIRED)
     set(PORT_CXX ${GAME}/port/ol_act.cpp ${GAME}/port/ol_app.cpp ${GAME}/port/ol_films.cpp ${GAME}/port/ol_menus.cpp ${GAME}/port/ol_plain_menus.cpp
         ${GAME}/port/ol_player.cpp)
-    set(PORT_C ${GAME}/port/ol_input.c ${GAME}/port/ol_sound_out.c ${GAME}/port/ol_video.c ${KIT}/tpk_menu/src/tpk_menu.c
+    set(PORT_C ${GAME}/port/ol_input.c badge/sound.c ${GAME}/port/ol_video.c ${KIT}/tpk_menu/src/tpk_menu.c
         ${KIT}/tpk_menu/src/tpk_menu_draw.c ${KIT}/tpk_menu/src/tpk_menu_font.c)
-    add_executable(badge_test badge/badge_test.cpp ${PORT_CXX} ${PORT_C} ${OL_SOURCES} ${OL_C_SOURCES} ${TFE_SOURCES})
+    # The kit's USB code with the kit's own stubs, which are not ours.
+    add_library(badge_usb OBJECT badge/usb.c)
+    target_include_directories(badge_usb PRIVATE ${KIT}/../test/stubs ${KIT}/tpk_badge_hid/include ${MANAGED}/badgeteam__badge-bsp
+        ${MANAGED}/badgeteam__hid-host/include)
+    # Quoted only: its usb/hid.h is not the stubs' one.
+    target_compile_options(badge_usb PRIVATE "SHELL:-iquote ${MANAGED}/espressif__usb_host_hid/include" -g -O2 -std=gnu17 -D_GNU_SOURCE -w -ffunction-sections -fdata-sections)
+    target_compile_definitions(badge_usb PRIVATE BADGE_HID_NO_NAVIGATION)
+    add_executable(badge_test $<TARGET_OBJECTS:badge_usb> badge/badge_test.cpp ${PORT_CXX} ${PORT_C} ${OL_SOURCES} ${OL_C_SOURCES} ${TFE_SOURCES})
     target_include_directories(badge_test PRIVATE badge/stubs ${GAME}/shim ${GAME} ${GAME}/port ${TFE}
         ${MANAGED}/badgeteam__badge-bsp ${MANAGED}/badgeteam__hid-host/include
         ${KIT}/tpk_menu/include ${KIT}/tpk_menu/src ${KIT}/tpk_badge_hid/include ${KIT}/tpk_audio/include ${KIT}/tpk_display/include)

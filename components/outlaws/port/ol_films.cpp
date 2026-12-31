@@ -25,6 +25,7 @@ static void play(int w, int h, uint16_t* picture, size_t room)
 	bool have = false, hinted = false;
 	int shown = 0;
 	std::string words;
+	ol_input_forget();  // a second click while the level was loaded does not skip it
 	while (!ol_film_ended() && !ol_leaving())
 	{
 		while (ol_film_work()) {}

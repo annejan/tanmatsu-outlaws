@@ -52,7 +52,8 @@ void settings_load(void)
 {
 	FILE* file = fopen(OL_GAME_DIR "/outlaws.cfg", "r");
 	char line[80], name[32];
-	int value;
+	int value, volume = -1;
+	bool chosen = false;
 	while (file && fgets(line, sizeof line, file))
 	{
 		if (sscanf(line, "%31s %d", name, &value) != 2) { continue; }
@@ -61,19 +62,23 @@ void settings_load(void)
 			if (strcmp(name, n.name)) { continue; }
 			if (n.on) { *n.on = value != 0; } else { *n.percent = value < 0 ? 0 : value > 100 ? 100 : value; }
 		}
-		if (!strcmp(name, "volume")) { ol_volume_set(value); }
+		if (!strcmp(name, "volume")) { volume = value; }
+		else if (!strcmp(name, "volume_chosen")) { chosen = value != 0; }
 		else if (!strcmp(name, "picture") && value >= 0 && value < s_size_count) { s_set.size = value; }
 		else if (!strcmp(name, "difficulty") && value >= 0 && value < 3) { s_set.hard = value; }
 		else if (!strcmp(name, "level") && value >= 0 && value < ol_level_count) { s_set.level = value; }
 	}
 	if (file) { fclose(file); }
+	// Up to 0.2.0 the file always had a volume, 80 when nobody had chosen one.
+	if (volume >= 0 && (chosen || volume != 80)) { ol_volume_set(volume); }
 	settings_use();
 }
 void settings_save(void)
 {
 	FILE* file = fopen(OL_GAME_DIR "/outlaws.cfg", "w");
 	if (!file) { return; }
-	fprintf(file, "volume %d\npicture %d\ndifficulty %d\nlevel %d\n", ol_volume(), s_set.size, s_set.hard, s_set.level);
+	if (ol_volume_chosen()) { fprintf(file, "volume %d\nvolume_chosen 1\n", ol_volume()); }  // else the launcher's counts, also next time
+	fprintf(file, "picture %d\ndifficulty %d\nlevel %d\n", s_set.size, s_set.hard, s_set.level);
 	for (const auto& n : s_names) { fprintf(file, "%s %d\n", n.name, n.on ? int(*n.on) : *n.percent); }
 	fclose(file);
 }

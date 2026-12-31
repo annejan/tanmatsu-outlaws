@@ -126,6 +126,10 @@ static void drain_task(void* arg) {
         if (xQueueReceive(bsp_queue, &event, portMAX_DELAY) != pdTRUE) {
             continue;
         }
+        if (event.type == INPUT_EVENT_TYPE_ACTION && event.args_action.type == BSP_INPUT_ACTION_TYPE_AUDIO_JACK) {
+            ol_volume_launcher();  // it has one for headphones and one for the speaker
+            continue;
+        }
         const bool press = event.type == INPUT_EVENT_TYPE_SCANCODE
                                ? (event.args_scancode.scancode & BSP_INPUT_SCANCODE_RELEASE_MODIFIER) == 0
                                : event.type != INPUT_EVENT_TYPE_NAVIGATION || event.args_navigation.state;
@@ -202,13 +206,19 @@ bool ol_key_hit(int key) { return atomic_exchange(&hits[key], 0) != 0; }
 static badge_hid_state_t state;
 static int               mouse_x, mouse_y, mouse_scroll;
 
-static void ask(int* dx, int* dy, int* wheel) {
+// `menu`: a menu looks seldom, because it draws pages and reads files. It gets
+// the presses in between one by one.
+static void ask(bool menu, int* dx, int* dy, int* wheel) {
     *dx = *dy = *wheel = 0;
     if (!usb_started) {
         return;
     }
     const bool seen = state.mouse_seen;
-    badge_hid_take_state(&state, true, true);
+    if (menu) {
+        badge_hid_look(&state);
+    } else {
+        badge_hid_take_state(&state, true, true);
+    }
     if (state.mouse_seen) {
         if (seen) {
             *dx    = state.mouse_x - mouse_x;
@@ -234,7 +244,7 @@ static float axis(uint8_t value) {
 // Asks the USB side; the pad's state is of this moment.
 void ol_mouse(int* dx, int* dy, uint8_t* buttons) {
     int wheel;
-    ask(dx, dy, &wheel);
+    ask(false, dx, dy, &wheel);
     *buttons = state.mouse_seen ? state.mouse.buttons.val & 7 : 0;
 }
 
@@ -269,6 +279,11 @@ void ol_pad(ol_pad_t* out) {
     out->keys[OL_KEY_BEFORE]          = g->buttons.select;
 }
 
+void ol_input_forget(void) {
+    int dx, dy, wheel;
+    ask(false, &dx, &dy, &wheel);
+}
+
 // ---- What the menu asks (tpk_menu_port.h) ------------------------------------
 
 bool tpk_menu_port_event(bsp_input_event_t* event) {
@@ -277,7 +292,7 @@ bool tpk_menu_port_event(bsp_input_event_t* event) {
 
 void tpk_menu_port_usb(tpk_menu_usb_t* usb) {
     memset(usb, 0, sizeof(*usb));
-    ask(&usb->dx, &usb->dy, &usb->wheel);
+    ask(true, &usb->dx, &usb->dy, &usb->wheel);
     usb->pad    = state.gamepad_seen;
     usb->report = state.gamepad;
     if (state.mouse_seen) {

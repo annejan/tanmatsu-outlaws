@@ -61,6 +61,7 @@ enum {
 void ol_input_start(void);
 void ol_input_stop(void);
 void ol_input_menu(bool open);  // the keys go to the menu
+void ol_input_forget(void);     // what was pressed on a pad or a mouse until now is not for the next page
 bool ol_key_down(int key);
 bool ol_key_hit(int key);       // it went down since the last question
 typedef struct {
@@ -76,7 +77,11 @@ void ol_mouse(int* dx, int* dy, uint8_t* down);  // since the last call; bit 0 l
 int  ol_sound_out_start(void);  // the rate; 0: no sound
 void ol_sound_out_stop(void);
 void ol_sound_out_stats(uint32_t* total_us, uint32_t* longest_us);  // since the last call
+// The volume starts as the launcher's. One that the player sets in the game
+// wins, and only that one is saved.
+void ol_volume_launcher(void);  // first in app_main(): it reads the flash chip; again when headphones go in or out
 void ol_volume_set(int percent);
+bool ol_volume_chosen(void);    // the player set one
 void ol_volume_step(int step);  // a volume key: 1 or -1
 int  ol_volume(void);
 const char* ol_volume_text(void);  // always the same place: a page that shows it follows the volume keys

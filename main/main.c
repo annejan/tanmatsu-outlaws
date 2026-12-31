@@ -77,6 +77,7 @@ void app_main(void) {
         bsp_device_restart_to_launcher();
         return;
     }
+    ol_volume_launcher();
 
     const bool card = mount_sd_card() == ESP_OK;
     if (card) {
