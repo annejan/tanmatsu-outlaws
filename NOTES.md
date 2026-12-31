@@ -342,3 +342,12 @@ shows the hideout for that many seconds and writes `startcheck-done.txt`.
 Lesson for the skill: a menu that gets the presses made while it was not looking also gets those from a loading screen.
 Forget them where a page begins that a single press ends (a film, a title, "Saved"). Source: `ol_films.cpp`, `ol_menus.cpp`,
 `ol_input.c`. Badge: no. Belongs: input, with `badge_hid_look()`.
+
+Sizes of the release build: 0.2.0 765,408 bytes; 0.2.1 without the trace facility 769,328; with it 770,752. Internal RAM: 112
+bytes more before the start (from the map files) and, read from the kit's code, a task with a stack of 3,072 bytes. Still 12
+pages of AppFS.
+
+Lesson for the skill: a changed `sdkconfigs/*` does nothing while the generated `sdkconfig_<device><variant>` exists, also
+after `rm -rf build/...`, because that file lies outside the build folder. The release was built without the stall detector
+that way, and only the kit's compiler warning told it. Delete the generated file, and grep the option in the new one.
+Source: `Makefile` (`SDKCONFIG ?=`), measured on 2026-12-31. Badge: no. Belongs: build, port kit's CHANGELOG.
