@@ -10,7 +10,7 @@ and follows the rules that [OutlawsVR](https://github.com/outlawshub-arch/Outlaw
 |---|---|
 | In it | the campaign of nine levels with the films between them, seven extra levels, all weapons and items, enemies, sound, the CDs' music, the game's own menus, savegames |
 | Not in it | multiplayer, the training of the marshal, languages other than English |
-| Played by hand on the badge | the first level, with the keyboard, a mouse and a controller (0.1.0); the new menus and the beginning of two films (0.2.0) |
+| Played by hand on the badge | the first level, with the keyboard, a mouse and a controller (0.1.0); the new menus and the beginning of two films (0.2.0). 0.2.1 was only run by scripts |
 | Not tried by hand | loading from the new menu, the volumes, the subtitles, a film to its end, a controller in the new menus; scripts tried them on the PC |
 | Tested by scripts only | all 16 levels on the PC; that the campaign can be played to its end was not tried |
 | Speed | in the first level 45 to 58 pictures a second at 400x240, measured on the badge while it was played; films at their 12 pictures a second |

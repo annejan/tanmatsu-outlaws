@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.1, not released yet
+## 0.2.1, 2026-12-31
 
 - The game starts at the volume that you set in the launcher, with its own value for headphones and for the speaker. A
   volume that you set in the game wins, and stays. The versions before began at 80 and saved that number: a saved 80 now
@@ -10,7 +10,8 @@
   in the release.
 - A gamepad with twelve buttons in DirectInput mode, such as a Logitech F310 on D, has the right names for them.
 
-The files on the card and the savegames stay as they are. Not tried on a badge yet; scripts tried it on the PC.
+The files on the card and the savegames stay as they are. Tried on the badge by
+scripts, not by hand.
 
 ## 0.2.0, 2026-12-29
 
