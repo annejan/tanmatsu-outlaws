@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1, not released yet
+
+- The game starts at the volume that you set in the launcher, with its own value for headphones and for the speaker. A
+  volume that you set in the game wins, and stays. The versions before began at 80 and saved that number: a saved 80 now
+  counts as "never chosen". If you did choose 80, set it once more.
+- Short presses of a gamepad's button and clicks of the mouse are no longer lost while a menu draws a page.
+- When the game stands still for a minute, the badge goes back to the launcher. In the versions before this did not work
+  in the release.
+- A gamepad with twelve buttons in DirectInput mode, such as a Logitech F310 on D, has the right names for them.
+
+The files on the card and the savegames stay as they are. Not tried on a badge yet; scripts tried it on the PC.
+
 ## 0.2.0, 2026-12-29
 
 - The game's own menus: main, difficulty, load and save with a picture of the saved game, options, volumes, controls.

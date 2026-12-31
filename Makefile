@@ -20,7 +20,7 @@ else
 APP_SLUG ?= test.outlaws
 APP_TITLE ?= Outlaws TEST
 endif
-APP_REVISION ?= 2
+APP_REVISION ?= 3
 APP_DIR ?= /int/apps/$(APP_SLUG)
 
 # Build parameters

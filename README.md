@@ -6,7 +6,7 @@ and follows the rules that [OutlawsVR](https://github.com/outlawshub-arch/Outlaw
 
 **This repository and the app hold nothing of the game. You need your own copy.**
 
-| Version 0.2.0 | |
+| Version 0.2.1 | |
 |---|---|
 | In it | the campaign of nine levels with the films between them, seven extra levels, all weapons and items, enemies, sound, the CDs' music, the game's own menus, savegames |
 | Not in it | multiplayer, the training of the marshal, languages other than English |
@@ -107,13 +107,17 @@ The game writes to `/outlaws` on the card: `outlaws.cfg` with the settings, `sav
 savegames, up to about 0.6 MB each, with a small picture. It saves by itself in `save0.ols` at the start of a level and when you leave. "Continue" in
 the start menu takes the newest savegame.
 
+The game starts at the volume that is set in the launcher. A volume that you set in the game, with the volume keys or in
+the options, wins and is saved. To go back to the launcher's, take the lines `volume` and `volume_chosen` out of
+`outlaws.cfg`.
+
 A savegame belongs to the level as your edition has it. With files of another edition the app refuses it, and says so.
 Every savegame carries the number of its format. A later version of the app reads the format of 0.1.0, or shows "(of
 another version)" and does not write over it by itself: an automatic one goes to `save0-other.ols`.
 
 ## When something goes wrong
 
-After a crash the badge goes back to the launcher. Please open an issue with the level and what you did.
+After a crash, or when the game stands still for a minute, the badge goes back to the launcher. Please open an issue with the level and what you did.
 A file `/outlaws/startcheck.txt` with a number in it makes the app show the first level for that many seconds, write
 `startcheck-done.txt` and leave.
 

@@ -320,3 +320,25 @@ shows the hideout for that many seconds and writes `startcheck-done.txt`.
   286 ms, the app went back to the launcher in order, and the savegames have the local time.
 - Not tried by hand: loading from the new menu, the volumes page, the subtitles, a film to its end, a controller in the new
   menus. The owner said nothing about the sound of the films. The release build itself was not on a badge yet.
+
+## 0.2.1: the port kit 0.4.0
+
+- **Volume.** `ol_volume_launcher()` is called first in `app_main()`, and again when headphones go in or out, as long as the
+  player set none in the game. `outlaws.cfg` has `volume` and `volume_chosen 1` only for a volume that the player set. A file
+  without `volume_chosen` is from 0.2.0 or older: there 80 was the fixed value and counts as none, any other number was
+  chosen. An older version reads the new file too.
+- **How loud the game is** (PC, `ebur128`, at the settings' defaults): a fight in HIDEOUT -13 LUFS with peaks at full scale;
+  a quiet minute in TOWN -34; music at 50 -21 to -24 with peaks at -8; films at 80 -21 to -25. One percent of the volume is
+  0.9 dB, so 70 is 9 dB below the old start at 80. By ear on the badge: not tried.
+- **Short presses.** The menus read the pad and the mouse with `badge_hid_look()`, the game with `badge_hid_take_state()`.
+  What waits for a menu also waits while a level loads, and a second click on a level would then skip its film:
+  `ol_input_forget()` at the start of a film and after the page "Saved".
+- **Stall detector**: on in the release now, after 60 s without progress. `act_next()` counts as progress at each call, also
+  when a mouse that never rests keeps it from waiting.
+- Not switched on: `TPK_PICOLIBC_FIX`, because no file of ours is written with both `fwrite()` and `fprintf()`, and
+  `TPK_START_ENTRY`, because `main/entry.c` does the same.
+- `badge_test` drives the kit's real USB code (`usb.c`), and a page may take long in it, so that a press falls into one.
+
+Lesson for the skill: a menu that gets the presses made while it was not looking also gets those from a loading screen.
+Forget them where a page begins that a single press ends (a film, a title, "Saved"). Source: `ol_films.cpp`, `ol_menus.cpp`,
+`ol_input.c`. Badge: no. Belongs: input, with `badge_hid_look()`.
